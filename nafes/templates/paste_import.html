@@ -1,39 +1,41 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>استيراد باللصق المباشر | نافس</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>استيراد الأسئلة والمهارات باللصق المباشر</title>
   <style>
     body {
-      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
-      background: #f5f7fa;
-      color: #1f2937;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      background-color: #f4f6f9;
       margin: 0;
       padding: 24px;
+      color: #1f2937;
     }
     .container {
       max-width: 900px;
       margin: 0 auto;
       background: #ffffff;
-      border-radius: 12px;
       padding: 24px;
+      border-radius: 12px;
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
     }
     h1 {
       margin-top: 0;
       font-size: 22px;
+      color: #111827;
     }
     textarea {
       width: 100%;
       min-height: 260px;
-      padding: 12px;
+      padding: 14px;
       border: 1px solid #d1d5db;
       border-radius: 8px;
       font-size: 15px;
-      line-height: 1.6;
+      line-height: 1.7;
       box-sizing: border-box;
       resize: vertical;
+      direction: rtl;
     }
     .actions {
       display: flex;
@@ -43,128 +45,73 @@
       margin-top: 12px;
     }
     button {
-      padding: 10px 18px;
+      padding: 10px 20px;
       border: none;
       border-radius: 8px;
-      font-size: 14px;
+      font-size: 15px;
       cursor: pointer;
     }
-    .btn-primary {
-      background: #2563eb;
-      color: #fff;
+    #parseBtn {
+      background-color: #2563eb;
+      color: #ffffff;
     }
-    .btn-secondary {
-      background: #e5e7eb;
-      color: #111827;
+    #clearBtn {
+      background-color: #e5e7eb;
+      color: #374151;
     }
     .stats {
-      margin-inline-start: auto;
-      font-size: 13px;
+      margin-right: auto;
+      font-size: 14px;
       color: #4b5563;
     }
+    .error {
+      margin-top: 14px;
+      color: #b91c1c;
+      font-size: 14px;
+    }
     .result {
-      margin-top: 20px;
-      display: grid;
+      margin-top: 18px;
+      display: flex;
+      flex-direction: column;
       gap: 10px;
     }
     .line-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
       background: #f9fafb;
       border: 1px solid #e5e7eb;
+      padding: 10px;
       border-radius: 8px;
-      padding: 10px 12px;
-      display: flex;
-      gap: 8px;
-      align-items: center;
+    }
+    .line-card span {
+      min-width: 28px;
+      font-weight: bold;
+      color: #2563eb;
     }
     .line-card input {
       flex: 1;
+      padding: 8px 10px;
       border: 1px solid #d1d5db;
       border-radius: 6px;
-      padding: 8px;
       font-size: 14px;
-    }
-    .error {
-      color: #b91c1c;
-      margin-top: 10px;
-      font-size: 14px;
+      direction: rtl;
     }
   </style>
 </head>
 <body>
   <div class="container">
     <h1>استيراد الأسئلة والمهارات باللصق المباشر</h1>
-    <textarea id="rawText" placeholder="ألصق النص هنا (كل سطر يمثل مهارة أو سؤالاً)..."></textarea>
-
+    <textarea id="rawText" placeholder="الصق النص هنا (الأسئلة أو المهارات)..."></textarea>
     <div class="actions">
-      <button class="btn-primary" id="parseBtn">تحليل النص</button>
-      <button class="btn-secondary" id="clearBtn">مسح</button>
-      <span class="stats" id="stats">الأسطر: 0 | الكلمات: 0</span>
+      <button id="parseBtn" type="button">تحليل النص</button>
+      <button id="clearBtn" type="button">مسح</button>
+      <div class="stats" id="stats">الأسطر: 0 | الكلمات: 0</div>
     </div>
-
     <div class="error" id="errorBox"></div>
     <div class="result" id="resultBox"></div>
   </div>
 
-  <script>
-    const rawText = document.getElementById("rawText");
-    const parseBtn = document.getElementById("parseBtn");
-    const clearBtn = document.getElementById("clearBtn");
-    const stats = document.getElementById("stats");
-    const errorBox = document.getElementById("errorBox");
-    const resultBox = document.getElementById("resultBox");
-
-    function updateStats() {
-      const text = rawText.value.trim();
-      const lines = text ? text.split(/\r?\n/).filter(l => l.trim()).length : 0;
-      const words = text ? text.split(/\s+/).length : 0;
-      stats.textContent = الأسطر: ${lines} | الكلمات: ${words};
-    }
-
-    rawText.addEventListener("input", updateStats);
-
-    clearBtn.addEventListener("click", () => {
-      rawText.value = "";
-      errorBox.textContent = "";
-      resultBox.innerHTML = "";
-      updateStats();
-    });
-
-    parseBtn.addEventListener("click", async () => {
-      errorBox.textContent = "";
-      resultBox.innerHTML = "";
-      const text = rawText.value.trim();
-      if (!text) {
-        errorBox.textContent = "يرجى لصق النص أولاً.";
-        return;
-      }
-
-      try {
-        const res = await fetch("/api/paste-import/parse", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text })
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          errorBox.textContent = data.error || "حدث خطأ أثناء التحليل.";
-          return;
-        }
-        data.lines.forEach((line, idx) => {
-          const card = document.createElement("div");
-          card.className = "line-card";
-          const input = document.createElement("input");
-          input.type = "text";
-          input.value = line;
-          const label = document.createElement("span");
-          label.textContent = ${idx + 1}.;
-          card.appendChild(label);
-          card.appendChild(input);
-          resultBox.appendChild(card);
-        });
-      } catch (e) {
-        errorBox.textContent = "تعذر الاتصال بالخادم.";
-      }
-    });
-  </script>
+  <script src="/static/paste_import.js"></script>
 </body>
 </html>
