@@ -39,7 +39,7 @@ TABLES = {
         unit_id TEXT, lesson_id TEXT, skill_id TEXT NOT NULL, qtype TEXT NOT NULL, stem TEXT NOT NULL,
         options TEXT, answer TEXT NOT NULL, page_no INTEGER NOT NULL, excerpt TEXT NOT NULL,
         difficulty TEXT NOT NULL, origin TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
-        created_by TEXT, reviewed_by TEXT, purpose TEXT NOT NULL DEFAULT 'exam'""",
+   created_by TEXT, reviewed_by TEXT, purpose TEXT NOT NULL DEFAULT 'exam', image_data TEXT""",
     "exams": """title TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'subject', grade TEXT, term TEXT,
         subject TEXT, owner_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', share_token TEXT,
         published_at TEXT, phase TEXT NOT NULL DEFAULT 'pre', plan_id TEXT, duration_min INTEGER,
