@@ -6,3 +6,4 @@ reportlab
 Jinja2
 gunicorn
 pytest
+PyMuPDF
