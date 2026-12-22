@@ -221,7 +221,7 @@ parseBtn.addEventListener("click", () => {
     extractPdfBtn.disabled = true;
 
     try {
-      const response = await fetch("/api/paste-import/render-pdf", {
+const response = await fetch("/api/paste-import/pdf-pages", {
         method: "POST",
         body: formData,
       });
