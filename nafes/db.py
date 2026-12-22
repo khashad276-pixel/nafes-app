@@ -128,7 +128,7 @@ def connect(path):
     return con
 
 
- def init_db(con, seed_matrix=True):
+def init_db(con, seed_matrix=True):
     con.executescript(LOCAL_ONLY)
     for name, cols in TABLES.items():
         con.execute(f"CREATE TABLE IF NOT EXISTS {name} (id TEXT PRIMARY KEY, {cols}, {COMMON})")
