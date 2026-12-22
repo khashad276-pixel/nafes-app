@@ -1,6 +1,6 @@
 from flask import Blueprint, render_template, request, jsonify
 
-paste_import_bp = Blueprint("paste_import", _name_)
+paste_import_bp = Blueprint("paste_import", __name__)
 
 
 @paste_import_bp.route("/paste-import", methods=["GET"])
