@@ -130,11 +130,12 @@ def connect(path):
 
 def init_db(con, seed_matrix=True):
     con.executescript(LOCAL_ONLY)
-  for name, cols in TABLES.items():
+    for name, cols in TABLES.items():
         con.execute(f"CREATE TABLE IF NOT EXISTS {name} (id TEXT PRIMARY KEY, {cols}, {COMMON})")
-  if "image_data" not in table_columns(con, "questions"):
-        con.execute("ALTER TABLE questions ADD COLUMN image_data TEXT") 
+    if "image_data" not in table_columns(con, "questions"):
+        con.execute("ALTER TABLE questions ADD COLUMN image_data TEXT")
     con.executescript(INDEXES)
+
     row = con.execute("SELECT v FROM node_meta WHERE k='node_id'").fetchone()
     if not row:
         con.execute("INSERT INTO node_meta(k,v) VALUES('node_id',?)", (new_id(),))
