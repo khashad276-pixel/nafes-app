@@ -3,33 +3,33 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>استيراد الأسئلة والمهارات باللصق المباشر</title>
+  <title>استيراد الاختبار — ورقة الأسئلة وورقة الإجابة</title>
   <style>
     body {
       font-family: "Segoe UI", Tahoma, Arial, sans-serif;
       background-color: #f4f6f9;
       margin: 0;
-      padding: 20px;
+      padding: 16px;
       color: #1f2937;
     }
     .container {
-      max-width: 960px;
+      max-width: 1200px;
       margin: 0 auto;
       background: #ffffff;
-      padding: 24px;
+      padding: 20px;
       border-radius: 12px;
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
     }
     h1 {
       margin-top: 0;
-      font-size: 22px;
+      font-size: 20px;
       color: #111827;
     }
-    .section {
+    .toolbar {
       border: 1px dashed #9ca3af;
       border-radius: 10px;
-      padding: 16px;
-      margin-bottom: 20px;
+      padding: 14px;
+      margin-bottom: 16px;
       background: #f9fafb;
     }
     .row {
@@ -37,7 +37,7 @@
       flex-wrap: wrap;
       gap: 10px;
       align-items: center;
-      margin-top: 10px;
+      margin-top: 8px;
     }
     input[type="number"], select, input[type="text"] {
       padding: 7px 10px;
@@ -47,97 +47,135 @@
       background: #fff;
     }
     input[type="number"] {
-      width: 78px;
-    }
-    textarea {
-      width: 100%;
-      min-height: 180px;
-      padding: 12px;
-      border: 1px solid #d1d5db;
-      border-radius: 8px;
-      font-size: 14px;
-      box-sizing: border-box;
-      resize: vertical;
+      width: 72px;
     }
     .btn {
       border: none;
       border-radius: 8px;
-      padding: 10px 16px;
+      padding: 9px 15px;
       font-size: 14px;
       cursor: pointer;
       color: #fff;
+      font-weight: 600;
     }
     .btn-green { background: #15803d; }
-    .btn-purple { background: #6d28d9; }
     .btn-blue { background: #1d4ed8; }
+    .btn-purple { background: #6d28d9; }
     .btn-gray { background: #6b7280; }
-    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-    .meta { margin-top: 8px; font-size: 13px; color: #4b5563; }
-    .error { color: #b91c1c; margin-top: 8px; font-size: 14px; }
+    .btn-red { background: #b91c1c; padding: 6px 10px; font-size: 12px; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .status { color: #15803d; margin-top: 8px; font-size: 14px; font-weight: 600; }
+    .error { color: #b91c1c; margin-top: 8px; font-size: 14px; }
 
-    /* بطاقة السؤال المقصوص */
-    .q-card {
-      background: #ffffff;
+    /* تقسيم الشاشة: ورقة الأسئلة + ورقة الإجابة */
+    .split-layout {
+      display: grid;
+      grid-template-columns: 1.35fr 0.95fr;
+      gap: 16px;
+      align-items: start;
+      margin-top: 16px;
+    }
+    @media (max-width: 900px) {
+      .split-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+    .panel {
       border: 1px solid #e5e7eb;
       border-radius: 10px;
-      padding: 14px;
-      margin-top: 14px;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+      background: #fff;
+      overflow: hidden;
     }
-    .q-header {
+    .panel-header {
+      background: #f8fafc;
+      border-bottom: 1px solid #e5e7eb;
+      padding: 10px 14px;
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
-      margin-bottom: 10px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid #f3f4f6;
-    }
-    .q-title {
+      gap: 8px;
       font-weight: 700;
-      font-size: 15px;
-      color: #111827;
     }
-    .q-img {
-      max-width: 100%;
+    .panel-body {
+      padding: 12px;
+      max-height: 75vh;
+      overflow-y: auto;
+    }
+    .pdf-img {
+      width: 100%;
       height: auto;
+      display: block;
       border: 1px solid #e5e7eb;
       border-radius: 8px;
       background: #fff;
-      display: block;
-      margin: 8px 0 12px 0;
     }
-    .answer-bar {
+    .page-nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    /* ورقة الإجابة */
+    .answer-item {
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 10px;
+      background: #f9fafb;
+    }
+    .answer-item-top {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
       align-items: center;
-      margin-top: 8px;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .q-badge {
+      background: #1d4ed8;
+      color: #fff;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .q-page-tag {
+      font-size: 12px;
+      color: #4b5563;
+      background: #e5e7eb;
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+    .choices-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
     }
     .choice-btn {
-      min-width: 48px;
-      padding: 8px 16px;
+      min-width: 44px;
+      padding: 7px 14px;
       border: 1.5px solid #cbd5e1;
       border-radius: 8px;
-      background: #f8fafc;
+      background: #fff;
       color: #1e293b;
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 700;
       cursor: pointer;
     }
     .choice-btn.active {
       background: #15803d;
-      color: #ffffff;
+      color: #fff;
       border-color: #15803d;
     }
     .tf-btn {
-      padding: 8px 18px;
+      padding: 7px 14px;
       border: 1.5px solid #cbd5e1;
       border-radius: 8px;
-      background: #f8fafc;
-      font-size: 14px;
+      background: #fff;
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
     }
@@ -146,52 +184,79 @@
       color: #fff;
       border-color: #1d4ed8;
     }
-    .matching-box, .essay-box {
-      width: 100%;
-      margin-top: 6px;
-    }
-    .matching-box input, .essay-box input {
+    .text-ans {
       width: 100%;
       box-sizing: border-box;
     }
-    #pdfPages img {
-      max-width: 100%;
-      border: 1px solid #e5e7eb;
-      border-radius: 8px;
+    .summary-box {
       margin-top: 12px;
-      display: block;
+      padding: 12px;
+      border-radius: 8px;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      font-size: 13px;
+      white-space: pre-wrap;
+    }
+    .empty-note {
+      color: #6b7280;
+      font-size: 14px;
+      text-align: center;
+      padding: 20px 8px;
     }
   </style>
 </head>
 <body>
   <div class="container">
-    <h1>استيراد الأسئلة والمهارات باللصق المباشر</h1>
+    <h1>ورقة الأسئلة (PDF) + ورقة الإجابة الرقمية المرقّمة</h1>
 
-    <!-- قسم استخراج وفرز أسئلة PDF كصور عالية الدقة -->
-    <div class="section">
-      <strong>استخراج وفرز أسئلة PDF كصور عالية الدقة (قص تلقائي)</strong>
+    <!-- شريط تحميل ملف PDF -->
+    <div class="toolbar">
+      <strong>1) اختر ملف PDF وحدد الصفحات</strong>
       <div class="row">
         <input type="file" id="pdfFileInput" accept="application/pdf" />
         <label>من صفحة: <input type="number" id="fromPage" value="93" min="1" /></label>
         <label>إلى صفحة: <input type="number" id="toPage" value="97" min="1" /></label>
-        <button type="button" id="extractQuestionsBtn" class="btn btn-purple">فرز الأسئلة وقص الصور تلقائياً</button>
-        <button type="button" id="extractPdfBtn" class="btn btn-green">عرض الصفحات كاملة</button>
+        <button type="button" id="loadPdfBtn" class="btn btn-green">تحميل صفحات الأسئلة</button>
       </div>
       <div id="pdfStatus" class="status"></div>
       <div id="pdfError" class="error"></div>
-      <div id="questionsList"></div>
-      <div id="pdfPages"></div>
     </div>
 
-    <!-- قسم اللصق النصي المباشر -->
-    <div class="section">
-      <textarea id="pasteInput" placeholder="ألصق النص هنا (الناتج التعليمي، المؤشر، الأسئلة، والخيارات أ، ب، ج، د)..."></textarea>
-      <div class="meta" id="textCounter">الأسطر: 0 | الكلمات: 0</div>
-      <div class="row">
-        <button type="button" id="parseBtn" class="btn btn-blue">تحليل النص</button>
-        <button type="button" id="clearBtn" class="btn btn-gray">مسح</button>
+    <!-- الشاشة المقسمة -->
+    <div class="split-layout">
+      <!-- يمين: ورقة الأسئلة (PDF الأصلي) -->
+      <div class="panel">
+        <div class="panel-header">
+          <span>ورقة الأسئلة (الأصلية)</span>
+          <div class="page-nav">
+            <button type="button" id="prevPageBtn" class="btn btn-gray" disabled>السابق</button>
+            <span id="currentPageLabel">لا توجد صفحات</span>
+            <button type="button" id="nextPageBtn" class="btn btn-gray" disabled>التالي</button>
+          </div>
+        </div>
+        <div class="panel-body" id="questionPageContainer">
+          <div class="empty-note">حمّل ملف PDF بالأعلى لعرض صفحات الأسئلة هنا بوضوح كامل.</div>
+        </div>
       </div>
-      <div id="resultBox"></div>
+
+      <!-- يسار: ورقة الإجابة المرقّمة والمفروزة -->
+      <div class="panel">
+        <div class="panel-header">
+          <span>ورقة الإجابة (<span id="qCount">0</span> سؤال)</span>
+          <button type="button" id="addQuestionBtn" class="btn btn-blue">+ إضافة سؤال</button>
+        </div>
+        <div class="panel-body">
+          <div id="answerSheetList">
+            <div class="empty-note">اضغط «+ إضافة سؤال» لإدراج أرقام الأسئلة وتحديد نوعها وإجابتها الصحيحة.</div>
+          </div>
+
+          <div class="row" style="margin-top: 14px;">
+            <button type="button" id="reviewBtn" class="btn btn-purple">مراجعة واعتماد مفتاح الإجابة</button>
+            <button type="button" id="clearAllBtn" class="btn btn-gray">مسح القائمة</button>
+          </div>
+          <div id="reviewSummary" class="summary-box" style="display: none;"></div>
+        </div>
+      </div>
     </div>
   </div>
 
