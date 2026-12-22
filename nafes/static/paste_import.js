@@ -241,18 +241,18 @@ parseBtn.addEventListener("click", () => {
         return;
       }
 
-      pdfStatus.textContent = تم عرض ${pages.length} صفحة بنجاح.;
+     pdfStatus.textContent = "تم عرض " + pages.length + " صفحة بنجاح.";
       pages.forEach((p) => {
         const wrapper = document.createElement("div");
         wrapper.style.marginTop = "14px";
 
         const title = document.createElement("div");
-        title.textContent = صفحة ${p.page_number || p.page || ""};
+     title.textContent = "صفحة " + (p.page_number || p.page || "");
         title.style.fontWeight = "bold";
         title.style.marginBottom = "6px";
 
         const img = document.createElement("img");
-        img.src = p.image || data:image/png;base64,${p.image_base64 || p.data};
+     img.src = p.image || ("data:image/png;base64," + (p.image_base64 || p.data));
         img.alt = title.textContent;
         img.style.maxWidth = "100%";
         img.style.border = "1px solid #e5e7eb";
