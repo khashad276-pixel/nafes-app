@@ -1,8 +1,19 @@
 import base64
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+
 import fitz  # PyMuPDF
-from flask import Blueprint, render_template, request, jsonify
+from flask import Blueprint, jsonify, render_template, request
 
 paste_import_bp = Blueprint("paste_import", __name__)
+
+# نمط التعرف على بداية السؤال (مثل: س 1 ، س١ ، س 2: ، سؤال 3)
+QUESTION_START_RE = re.compile(
+    r"^(?:سؤال|س)\s*[0-9٠-٩]+\s*[:\-\.\)]?"
+)
 
 
 @paste_import_bp.route("/paste-import", methods=["GET"])
@@ -42,7 +53,6 @@ def render_pdf_pages():
     if from_page < 1 or to_page < from_page:
         return jsonify({"ok": False, "error": "تأكد من رقم بداية ونهاية الصفحات."}), 400
 
-    # حد أقصى 15 صفحة في المرة الواحدة لحماية سرعة الخادم
     if (to_page - from_page + 1) > 15:
         return jsonify({"ok": False, "error": "يرجى تحديد 15 صفحة كحد أقصى في المرة الواحدة."}), 400
 
@@ -55,9 +65,10 @@ def render_pdf_pages():
         end_idx = min(max(to_page - 1, start_idx), total_pages - 1)
 
         pages = []
+        mat = fitz.Matrix(2.0, 2.0)
         for idx in range(start_idx, end_idx + 1):
             page = doc[idx]
-            pix = page.get_pixmap(dpi=150)
+            pix = page.get_pixmap(matrix=mat, alpha=False)
             img_b64 = base64.b64encode(pix.tobytes("png")).decode("utf-8")
             pages.append({
                 "page_number": idx + 1,
@@ -73,18 +84,124 @@ def render_pdf_pages():
     except Exception as exc:
         return jsonify({"ok": False, "error": f"تعذر قراءة ملف PDF: {exc}"}), 500
 
+
+@paste_import_bp.route("/api/paste-import/extract-questions", methods=["POST"])
+def extract_questions_from_pdf():
+    """
+    يفرز صفحات PDF ويقصّ كل سؤال كصورة PNG عالية الدقة
+    مع استبعاد الترويسة والتذييل تلقائياً.
+    """
+    pdf_file = request.files.get("file")
+    if not pdf_file or not pdf_file.filename.lower().endswith(".pdf"):
+        return jsonify({"ok": False, "error": "يرجى اختيار ملف PDF صحيح."}), 400
+
+    try:
+        from_page = int(request.form.get("from_page", 1))
+        to_page = int(request.form.get("to_page", from_page))
+    except ValueError:
+        return jsonify({"ok": False, "error": "أرقام الصفحات غير صحيحة."}), 400
+
+    if from_page < 1 or to_page < from_page:
+        return jsonify({"ok": False, "error": "تأكد من رقم بداية ونهاية الصفحات."}), 400
+
+    if (to_page - from_page + 1) > 15:
+        return jsonify({"ok": False, "error": "يرجى تحديد 15 صفحة كحد أقصى في المرة الواحدة."}), 400
+
+    try:
+        pdf_bytes = pdf_file.read()
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        total_pages = len(doc)
+
+        start_idx = min(max(from_page - 1, 0), total_pages - 1)
+        end_idx = min(max(to_page - 1, start_idx), total_pages - 1)
+
+        questions = []
+        mat = fitz.Matrix(2.5, 2.5)  # دقة عالية وواضحة للخطوط والأشكال الهندسية والعملات
+        pad_x = 14
+        pad_y = 10
+
+        for idx in range(start_idx, end_idx + 1):
+            page = doc[idx]
+            pw, ph = page.rect.width, page.rect.height
+
+            # حدود افتراضية لتجاهل الترويسة العلوية والتذييل السفلي
+            header_limit = ph * 0.08
+            footer_limit = ph * 0.93
+
+            blocks = page.get_text("blocks")
+            # ترتيب الكتل من الأعلى إلى الأسفل
+            text_blocks = [b for b in blocks if b[6] == 0 and (b[4] or "").strip()]
+            text_blocks.sort(key=lambda b: (round(b[1], 1), -b[2]))
+
+            # إيجاد بدايات الأسئلة في الصفحة
+            anchors = []
+            for b in text_blocks:
+                y0 = b[1]
+                if y0 < header_limit or y0 > footer_limit:
+                    continue
+                first_line = b[4].strip().splitlines()[0].strip()
+                if QUESTION_START_RE.match(first_line):
+                    # منع تكرار نفس النقطة إذا كانت الكتلتان في نفس السطر
+                    if not anchors or abs(y0 - anchors[-1]["y0"]) > 28:
+                        anchors.append({
+                            "y0": y0,
+                            "label": first_line[:25],
+                        })
+
+            if not anchors:
+                # إذا لم يُعثر على ترقيم أسئلة، نعرض محتوى الصفحة كاملاً بدون الترويسة/التذييل
+                rect = fitz.Rect(pad_x, header_limit, pw - pad_x, footer_limit)
+                pix = page.get_pixmap(matrix=mat, clip=rect, alpha=False)
+                img_b64 = base64.b64encode(pix.tobytes("png")).decode("utf-8")
+                questions.append({
+                    "page_number": idx + 1,
+                    "label": f"صفحة {idx + 1} (كاملة)",
+                    "question_type": "mcq",
+                    "answer": "",
+                    "image": "data:image/png;base64," + img_b64,
+                })
+                continue
+
+            for i, anchor in enumerate(anchors):
+                top = max(header_limit, anchor["y0"] - pad_y)
+                if i + 1 < len(anchors):
+                    bottom = min(footer_limit, anchors[i + 1]["y0"] - 4)
+                else:
+                    bottom = footer_limit
+
+                if bottom - top < 25:
+                    continue
+
+                rect = fitz.Rect(pad_x, top, pw - pad_x, bottom)
+                pix = page.get_pixmap(matrix=mat, clip=rect, alpha=False)
+                img_b64 = base64.b64encode(pix.tobytes("png")).decode("utf-8")
+
+                questions.append({
+                    "page_number": idx + 1,
+                    "label": anchor["label"],
+                    "question_type": "mcq",
+                    "answer": "",
+                    "image": "data:image/png;base64," + img_b64,
+                })
+
+        doc.close()
+        return jsonify({
+            "ok": True,
+            "total_pages": total_pages,
+            "count": len(questions),
+            "questions": questions,
+        })
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"تعذر فرز الأسئلة من PDF: {exc}"}), 500
+
+
 @paste_import_bp.route("/paste-import/analyze-ai", methods=["POST"])
 def analyze_page_ai():
-    import json
-    import os
-    import urllib.request
-    import urllib.error
-
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         return jsonify({
             "ok": False,
-            "error": "ميزة التحليل التلقائي اختيارية وغير مفعّلة حالياً (أضف GEMINI_API_KEY في Render لتفعيلها)."
+            "error": "ميزة التحليل التلقائي اختيارية وغير مفعّلة حالياً (أضف GEMINI_API_KEY في Render لتفعيلها).",
         }), 400
 
     data = request.get_json(silent=True) or {}
@@ -107,7 +224,7 @@ def analyze_page_ai():
         "contents": [{
             "parts": [
                 {"text": prompt},
-                {"inline_data": {"mime_type": mime_type, "data": b64_data}}
+                {"inline_data": {"mime_type": mime_type, "data": b64_data}},
             ]
         }]
     }
