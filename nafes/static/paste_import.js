@@ -2,18 +2,26 @@ document.addEventListener("DOMContentLoaded", () => {
   const pdfFileInput = document.getElementById("pdfFileInput");
   const fromPageInput = document.getElementById("fromPage");
   const toPageInput = document.getElementById("toPage");
-  const extractPdfBtn = document.getElementById("extractPdfBtn");
-  const extractQuestionsBtn = document.getElementById("extractQuestionsBtn");
+  const loadPdfBtn = document.getElementById("loadPdfBtn");
   const pdfStatus = document.getElementById("pdfStatus");
   const pdfError = document.getElementById("pdfError");
-  const pdfPages = document.getElementById("pdfPages");
-  const questionsList = document.getElementById("questionsList");
 
-  const pasteInput = document.getElementById("pasteInput");
-  const textCounter = document.getElementById("textCounter");
-  const parseBtn = document.getElementById("parseBtn");
-  const clearBtn = document.getElementById("clearBtn");
-  const resultBox = document.getElementById("resultBox");
+  const prevPageBtn = document.getElementById("prevPageBtn");
+  const nextPageBtn = document.getElementById("nextPageBtn");
+  const currentPageLabel = document.getElementById("currentPageLabel");
+  const questionPageContainer = document.getElementById("questionPageContainer");
+
+  const addQuestionBtn = document.getElementById("addQuestionBtn");
+  const answerSheetList = document.getElementById("answerSheetList");
+  const qCount = document.getElementById("qCount");
+  const reviewBtn = document.getElementById("reviewBtn");
+  const clearAllBtn = document.getElementById("clearAllBtn");
+  const reviewSummary = document.getElementById("reviewSummary");
+
+  let pages = []; // [{ page_number, image }]
+  let currentIndex = 0;
+  let answerSheet = []; // [{ id, number, page_number, type, answer }]
+  let nextId = 1;
 
   function setStatus(msg) {
     pdfStatus.textContent = msg || "";
@@ -23,31 +31,37 @@ document.addEventListener("DOMContentLoaded", () => {
     pdfError.textContent = msg || "";
   }
 
-  function buildFormData() {
-    const file = pdfFileInput.files && pdfFileInput.files[0];
-    if (!file) {
-      setError("يرجى اختيار ملف PDF أولاً.");
-      return null;
-    }
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("from_page", fromPageInput.value || "1");
-    fd.append("to_page", toPageInput.value || fromPageInput.value || "1");
-    return fd;
+  function currentPageNumber() {
+    if (!pages.length) return Number(fromPageInput.value || 1);
+    return pages[currentIndex].page_number;
   }
 
-  // رسم أيقونات الإجابة حسب نوع السؤال
+  function renderCurrentPage() {
+    if (!pages.length) {
+      currentPageLabel.textContent = "لا توجد صفحات";
+      prevPageBtn.disabled = true;
+      nextPageBtn.disabled = true;
+      questionPageContainer.innerHTML =
+        '<div class="empty-note">حمّل ملف PDF بالأعلى لعرض صفحات الأسئلة هنا بوضوح كامل.</div>';
+      return;
+    }
+
+    const p = pages[currentIndex];
+    currentPageLabel.textContent = `صفحة ${p.page_number} (${currentIndex + 1} من ${pages.length})`;
+    prevPageBtn.disabled = currentIndex === 0;
+    nextPageBtn.disabled = currentIndex === pages.length - 1;
+
+    questionPageContainer.innerHTML = "";
+    const img = document.createElement("img");
+    img.className = "pdf-img";
+    img.src = p.image;
+    img.alt = `صفحة الأسئلة ${p.page_number}`;
+    questionPageContainer.appendChild(img);
+  }
+
   function renderAnswerControls(container, item) {
     container.innerHTML = "";
-    const type = item.question_type || "mcq";
-
-    if (type === "mcq") {
-      const label = document.createElement("span");
-      label.textContent = "الإجابة الصحيحة:";
-      label.style.fontSize = "13px";
-      label.style.color = "#4b5563";
-      container.appendChild(label);
-
+    if (item.type === "mcq") {
       ["أ", "ب", "ج", "د"].forEach((letter) => {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -59,16 +73,10 @@ document.addEventListener("DOMContentLoaded", () => {
         });
         container.appendChild(btn);
       });
-    } else if (type === "tf") {
-      const label = document.createElement("span");
-      label.textContent = "الإجابة الصحيحة:";
-      label.style.fontSize = "13px";
-      label.style.color = "#4b5563";
-      container.appendChild(label);
-
+    } else if (item.type === "tf") {
       [
-        { key: "true", text: "✓ صح" },
-        { key: "false", text: "✗ خطأ" },
+        { key: "صح", text: "✓ صح" },
+        { key: "خطأ", text: "✗ خطأ" },
       ].forEach((opt) => {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -80,131 +88,121 @@ document.addEventListener("DOMContentLoaded", () => {
         });
         container.appendChild(btn);
       });
-    } else if (type === "matching") {
-      const wrap = document.createElement("div");
-      wrap.className = "matching-box";
+    } else if (item.type === "matching") {
       const input = document.createElement("input");
       input.type = "text";
-      input.placeholder = "مفتاح المزاوجة (مثال: 1-ب، 2-أ، 3-د، 4-ج)";
+      input.className = "text-ans";
+      input.placeholder = "مفتاح المزاوجة (مثال: 1-ب، 2-أ، 3-د)";
       input.value = item.answer || "";
       input.addEventListener("input", () => {
         item.answer = input.value;
       });
-      wrap.appendChild(input);
-      container.appendChild(wrap);
-    } else if (type === "essay") {
-      const wrap = document.createElement("div");
-      wrap.className = "essay-box";
+      container.appendChild(input);
+    } else {
       const input = document.createElement("input");
       input.type = "text";
-      input.placeholder = "الإجابة النموذجية المختصرة (للمعلم)";
+      input.className = "text-ans";
+      input.placeholder = "الإجابة النموذجية للمقالي (للمعلم)";
       input.value = item.answer || "";
       input.addEventListener("input", () => {
         item.answer = input.value;
       });
-      wrap.appendChild(input);
-      container.appendChild(wrap);
+      container.appendChild(input);
     }
   }
 
-  // زر فرز الأسئلة وقص الصور تلقائياً
-  extractQuestionsBtn.addEventListener("click", async () => {
-    setError("");
-    setStatus("جاري فرز الصفحات وقص الأسئلة بدقة عالية...");
-    questionsList.innerHTML = "";
-    pdfPages.innerHTML = "";
+  function renderAnswerSheet() {
+    qCount.textContent = String(answerSheet.length);
+    answerSheetList.innerHTML = "";
 
-    const fd = buildFormData();
-    if (!fd) {
-      setStatus("");
+    if (!answerSheet.length) {
+      answerSheetList.innerHTML =
+        '<div class="empty-note">اضغط «+ إضافة سؤال» لإدراج أرقام الأسئلة وتحديد نوعها وإجابتها الصحيحة.</div>';
       return;
     }
 
-    extractQuestionsBtn.disabled = true;
-    try {
-      const resp = await fetch("/api/paste-import/extract-questions", {
-        method: "POST",
-        body: fd,
+    answerSheet.forEach((item, idx) => {
+      const card = document.createElement("div");
+      card.className = "answer-item";
+
+      const top = document.createElement("div");
+      top.className = "answer-item-top";
+
+      const leftInfo = document.createElement("div");
+      leftInfo.className = "choices-row";
+
+      const badge = document.createElement("span");
+      badge.className = "q-badge";
+      badge.textContent = `س ${idx + 1}`;
+
+      const pageTag = document.createElement("span");
+      pageTag.className = "q-page-tag";
+      pageTag.textContent = `ص ${item.page_number}`;
+
+      const typeSelect = document.createElement("select");
+      [
+        { v: "mcq", t: "اختيار (أ/ب/ج/د)" },
+        { v: "tf", t: "صح / خطأ" },
+        { v: "matching", t: "مزاوجة" },
+        { v: "essay", t: "مقالي" },
+      ].forEach((o) => {
+        const opt = document.createElement("option");
+        opt.value = o.v;
+        opt.textContent = o.t;
+        if (item.type === o.v) opt.selected = true;
+        typeSelect.appendChild(opt);
       });
-      const data = await resp.json();
-      if (!resp.ok || !data.ok) {
-        setStatus("");
-        setError(data.error || "تعذر فرز الأسئلة.");
-        return;
-      }
 
-      setStatus(`تم فرز وقص ${data.count} سؤال من إجمالي ${data.total_pages} صفحة.`);
+      leftInfo.appendChild(badge);
+      leftInfo.appendChild(pageTag);
+      leftInfo.appendChild(typeSelect);
 
-      (data.questions || []).forEach((item, idx) => {
-        const card = document.createElement("div");
-        card.className = "q-card";
-
-        const header = document.createElement("div");
-        header.className = "q-header";
-
-        const title = document.createElement("div");
-        title.className = "q-title";
-        title.textContent = `${idx + 1}) ${item.label || "سؤال"} — صفحة ${item.page_number}`;
-
-        const typeSelect = document.createElement("select");
-        [
-          { v: "mcq", t: "اختيار من متعدد (أ/ب/ج/د)" },
-          { v: "tf", t: "صح وخطأ" },
-          { v: "matching", t: "مزاوجة" },
-          { v: "essay", t: "مقالي" },
-        ].forEach((o) => {
-          const opt = document.createElement("option");
-          opt.value = o.v;
-          opt.textContent = o.t;
-          if ((item.question_type || "mcq") === o.v) opt.selected = true;
-          typeSelect.appendChild(opt);
-        });
-
-        header.appendChild(title);
-        header.appendChild(typeSelect);
-
-        const img = document.createElement("img");
-        img.className = "q-img";
-        img.src = item.image;
-        img.alt = item.label || `سؤال ${idx + 1}`;
-
-        const answerBar = document.createElement("div");
-        answerBar.className = "answer-bar";
-        renderAnswerControls(answerBar, item);
-
-        typeSelect.addEventListener("change", () => {
-          item.question_type = typeSelect.value;
-          item.answer = "";
-          renderAnswerControls(answerBar, item);
-        });
-
-        card.appendChild(header);
-        card.appendChild(img);
-        card.appendChild(answerBar);
-        questionsList.appendChild(card);
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-red";
+      delBtn.textContent = "حذف";
+      delBtn.addEventListener("click", () => {
+        answerSheet = answerSheet.filter((q) => q.id !== item.id);
+        renderAnswerSheet();
       });
-    } catch (err) {
-      setStatus("");
-      setError("حدث خطأ أثناء الاتصال بالخادم.");
-    } finally {
-      extractQuestionsBtn.disabled = false;
-    }
-  });
 
-  // زر عرض الصفحات كاملة (موجود مسبقاً)
-  extractPdfBtn.addEventListener("click", async () => {
+      top.appendChild(leftInfo);
+      top.appendChild(delBtn);
+
+      const controls = document.createElement("div");
+      controls.className = "choices-row";
+      renderAnswerControls(controls, item);
+
+      typeSelect.addEventListener("change", () => {
+        item.type = typeSelect.value;
+        item.answer = "";
+        renderAnswerControls(controls, item);
+      });
+
+      card.appendChild(top);
+      card.appendChild(controls);
+      answerSheetList.appendChild(card);
+    });
+  }
+
+  loadPdfBtn.addEventListener("click", async () => {
     setError("");
-    setStatus("جاري تحميل الصفحات...");
-    pdfPages.innerHTML = "";
-    questionsList.innerHTML = "";
+    reviewSummary.style.display = "none";
 
-    const fd = buildFormData();
-    if (!fd) {
-      setStatus("");
+    const file = pdfFileInput.files && pdfFileInput.files[0];
+    if (!file) {
+      setError("يرجى اختيار ملف PDF أولاً.");
       return;
     }
 
-    extractPdfBtn.disabled = true;
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("from_page", fromPageInput.value || "1");
+    fd.append("to_page", toPageInput.value || fromPageInput.value || "1");
+
+    setStatus("جاري تحميل صفحات الأسئلة...");
+    loadPdfBtn.disabled = true;
+
     try {
       const resp = await fetch("/api/paste-import/pdf-pages", {
         method: "POST",
@@ -213,66 +211,72 @@ document.addEventListener("DOMContentLoaded", () => {
       const data = await resp.json();
       if (!resp.ok || !data.ok) {
         setStatus("");
-        setError(data.error || "تعذر عرض الصفحات.");
+        setError(data.error || "تعذر تحميل ملف PDF.");
         return;
       }
 
-      setStatus(`تم عرض ${data.pages.length} صفحة من أصل ${data.total_pages}.`);
-      data.pages.forEach((p) => {
-        const label = document.createElement("div");
-        label.className = "meta";
-        label.textContent = `صفحة ${p.page_number}`;
-        const img = document.createElement("img");
-        img.src = p.image;
-        img.alt = `صفحة ${p.page_number}`;
-        pdfPages.appendChild(label);
-        pdfPages.appendChild(img);
-      });
+      pages = data.pages || [];
+      currentIndex = 0;
+      setStatus(`تم تحميل ${pages.length} صفحة من أصل ${data.total_pages}.`);
+      renderCurrentPage();
     } catch (err) {
       setStatus("");
       setError("حدث خطأ أثناء الاتصال بالخادم.");
     } finally {
-      extractPdfBtn.disabled = false;
+      loadPdfBtn.disabled = false;
     }
   });
 
-  // عداد الأسطر والكلمات للصق النصي
-  function updateCounter() {
-    const text = pasteInput.value.trim();
-    const lines = text ? text.split(/\r?\n/).filter((l) => l.trim()).length : 0;
-    const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
-    textCounter.textContent = `الأسطر: ${lines} | الكلمات: ${words}`;
-  }
+  prevPageBtn.addEventListener("click", () => {
+    if (currentIndex > 0) {
+      currentIndex -= 1;
+      renderCurrentPage();
+    }
+  });
 
-  pasteInput.addEventListener("input", updateCounter);
+  nextPageBtn.addEventListener("click", () => {
+    if (currentIndex < pages.length - 1) {
+      currentIndex += 1;
+      renderCurrentPage();
+    }
+  });
 
-  parseBtn.addEventListener("click", async () => {
-    resultBox.innerHTML = "";
-    const text = pasteInput.value.trim();
-    if (!text) {
-      resultBox.innerHTML = '<div class="error">يرجى لصق النص أولاً.</div>';
+  addQuestionBtn.addEventListener("click", () => {
+    answerSheet.push({
+      id: nextId++,
+      page_number: currentPageNumber(),
+      type: "mcq",
+      answer: "",
+    });
+    renderAnswerSheet();
+  });
+
+  reviewBtn.addEventListener("click", () => {
+    if (!answerSheet.length) {
+      reviewSummary.style.display = "block";
+      reviewSummary.textContent = "لا توجد أسئلة في ورقة الإجابة بعد.";
       return;
     }
-    try {
-      const resp = await fetch("/api/paste-import/parse", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data.ok) {
-        resultBox.innerHTML = `<div class="error">${data.error || "تعذر تحليل النص."}</div>`;
-        return;
-      }
-      resultBox.innerHTML = `<div class="status">تم تحليل النص: ${data.lines_count} سطر، ${data.words_count} كلمة.</div>`;
-    } catch (err) {
-      resultBox.innerHTML = '<div class="error">حدث خطأ أثناء تحليل النص.</div>';
-    }
+
+    const typeNames = {
+      mcq: "اختيار من متعدد",
+      tf: "صح/خطأ",
+      matching: "مزاوجة",
+      essay: "مقالي",
+    };
+
+    const lines = answerSheet.map((q, idx) => {
+      const ans = q.answer ? q.answer : "لم تُحدد بعد";
+      return `س ${idx + 1} (ص ${q.page_number}) — ${typeNames[q.type]} — الإجابة: ${ans}`;
+    });
+
+    reviewSummary.style.display = "block";
+    reviewSummary.textContent = "ملخص مفتاح الإجابة للمراجعة:\n" + lines.join("\n");
   });
 
-  clearBtn.addEventListener("click", () => {
-    pasteInput.value = "";
-    resultBox.innerHTML = "";
-    updateCounter();
+  clearAllBtn.addEventListener("click", () => {
+    answerSheet = [];
+    reviewSummary.style.display = "none";
+    renderAnswerSheet();
   });
 });
