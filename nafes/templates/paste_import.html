@@ -23,95 +23,224 @@
     h1 {
       margin-top: 0;
       font-size: 22px;
-      color: #111827;
+      color: #0f766e;
+    }
+    .pdf-box {
+      border: 2px dashed #0f766e;
+      background: #f0fdfa;
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 24px;
+    }
+    .pdf-box h2 {
+      margin: 0 0 10px 0;
+      font-size: 16px;
+      color: #0f766e;
+    }
+    .pdf-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .pdf-controls input[type="number"] {
+      width: 75px;
+      padding: 6px 8px;
+      border: 1px solid #94a3b8;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .pdf-status {
+      margin-top: 10px;
+      font-size: 13px;
+      color: #0f766e;
+      font-weight: bold;
+    }
+    .pdf-error {
+      margin-top: 10px;
+      font-size: 13px;
+      color: #b91c1c;
+      font-weight: bold;
+    }
+    .pdf-pages {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .pdf-page-card {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px;
+    }
+    .pdf-page-card .page-title {
+      font-weight: bold;
+      color: #1d4ed8;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+    .pdf-page-card img {
+      width: 100%;
+      height: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      display: block;
     }
     textarea {
       width: 100%;
-      min-height: 260px;
-      padding: 14px;
-      border: 1px solid #d1d5db;
+      min-height: 240px;
+      padding: 12px;
+      border: 1px solid #cbd5e1;
       border-radius: 8px;
       font-size: 15px;
       line-height: 1.7;
       box-sizing: border-box;
-      resize: vertical;
       direction: rtl;
+      resize: vertical;
     }
     .actions {
       display: flex;
       gap: 10px;
+      margin-top: 12px;
       align-items: center;
       flex-wrap: wrap;
-      margin-top: 12px;
     }
     button {
-      padding: 10px 20px;
+      padding: 10px 18px;
       border: none;
       border-radius: 8px;
-      font-size: 15px;
+      font-size: 14px;
+      font-weight: bold;
       cursor: pointer;
     }
-    #parseBtn {
+    .btn-primary {
       background-color: #2563eb;
       color: #ffffff;
     }
-    #clearBtn {
-      background-color: #e5e7eb;
-      color: #374151;
+    .btn-teal {
+      background-color: #0f766e;
+      color: #ffffff;
     }
-    .stats {
+    .btn-secondary {
+      background-color: #e2e8f0;
+      color: #1e293b;
+    }
+    #stats {
       margin-right: auto;
-      font-size: 14px;
-      color: #4b5563;
+      font-size: 13px;
+      color: #475569;
     }
-    .error {
-      margin-top: 14px;
+    #errorBox {
+      margin-top: 10px;
       color: #b91c1c;
-      font-size: 14px;
-    }
-    .result {
-      margin-top: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .line-card {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      background: #f9fafb;
-      border: 1px solid #e5e7eb;
-      padding: 10px;
-      border-radius: 8px;
-    }
-    .line-card span {
-      min-width: 28px;
       font-weight: bold;
-      color: #2563eb;
-    }
-    .line-card input {
-      flex: 1;
-      padding: 8px 10px;
-      border: 1px solid #d1d5db;
-      border-radius: 6px;
       font-size: 14px;
-      direction: rtl;
+    }
+    #resultBox {
+      margin-top: 20px;
     }
   </style>
 </head>
 <body>
   <div class="container">
     <h1>استيراد الأسئلة والمهارات باللصق المباشر</h1>
-    <textarea id="rawText" placeholder="الصق النص هنا (الأسئلة أو المهارات)..."></textarea>
-    <div class="actions">
-      <button id="parseBtn" type="button">تحليل النص</button>
-      <button id="clearBtn" type="button">مسح</button>
-      <div class="stats" id="stats">الأسطر: 0 | الكلمات: 0</div>
+
+    <!-- قسم استخراج صور صفحات PDF تلقائياً -->
+    <div class="pdf-box">
+      <h2>استخراج صور صفحات PDF تلقائياً (دون قص أو تعديل يدوي)</h2>
+      <div class="pdf-controls">
+        <input type="file" id="pdfFileInput" accept="application/pdf" />
+        <label>من صفحة: <input type="number" id="fromPage" value="92" min="1" /></label>
+        <label>إلى صفحة: <input type="number" id="toPage" value="97" min="1" /></label>
+        <button type="button" id="extractPdfBtn" class="btn-teal">عرض الصفحات والصور</button>
+      </div>
+      <div id="pdfStatus" class="pdf-status"></div>
+      <div id="pdfError" class="pdf-error"></div>
+      <div id="pdfPages" class="pdf-pages"></div>
     </div>
-    <div class="error" id="errorBox"></div>
-    <div class="result" id="resultBox"></div>
+
+    <!-- قسم اللصق النصي الحالي (يبقى كما هو) -->
+    <textarea id="rawText" placeholder="الصق النص هنا (الناتج التعليمي، المؤشر، الأسئلة، والخيارات أ، ب، ج، د)..."></textarea>
+    <div class="actions">
+      <button type="button" id="parseBtn" class="btn-primary">تحليل النص</button>
+      <button type="button" id="clearBtn" class="btn-secondary">مسح</button>
+      <span id="stats">الأسطر: 0 | الكلمات: 0</span>
+    </div>
+    <div id="errorBox"></div>
+    <div id="resultBox"></div>
   </div>
 
-  <script src="/static/paste_import.js"></script>
+  <!-- سكريبت اللصق النصي الموجود مسبقاً -->
+  <script src="{{ url_for('static', filename='paste_import.js') }}"></script>
+
+  <!-- سكريبت عرض صفحات PDF تلقائياً -->
+  <script>
+    const pdfFileInput = document.getElementById("pdfFileInput");
+    const fromPageInput = document.getElementById("fromPage");
+    const toPageInput = document.getElementById("toPage");
+    const extractPdfBtn = document.getElementById("extractPdfBtn");
+    const pdfStatus = document.getElementById("pdfStatus");
+    const pdfError = document.getElementById("pdfError");
+    const pdfPages = document.getElementById("pdfPages");
+
+    extractPdfBtn.addEventListener("click", async () => {
+      pdfError.textContent = "";
+      pdfStatus.textContent = "";
+      pdfPages.innerHTML = "";
+
+      const file = pdfFileInput.files && pdfFileInput.files[0];
+      if (!file) {
+        pdfError.textContent = "يرجى اختيار ملف PDF أولاً.";
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("from_page", fromPageInput.value || "1");
+      formData.append("to_page", toPageInput.value || fromPageInput.value || "1");
+
+      extractPdfBtn.disabled = true;
+      pdfStatus.textContent = "جاري تحويل الصفحات إلى صور، يرجى الانتظار...";
+
+      try {
+        const res = await fetch("/api/paste-import/pdf-pages", {
+          method: "POST",
+          body: formData,
+        });
+        const data = await res.json();
+
+        if (!res.ok || !data.ok) {
+          pdfError.textContent = data.error || "حدث خطأ أثناء معالجة ملف PDF.";
+          pdfStatus.textContent = "";
+          return;
+        }
+
+        pdfStatus.textContent = "تم عرض " + data.pages.length + " صفحة بنجاح (إجمالي صفحات الملف: " + data.total_pages + ").";
+
+        data.pages.forEach((p) => {
+          const card = document.createElement("div");
+          card.className = "pdf-page-card";
+
+          const title = document.createElement("div");
+          title.className = "page-title";
+          title.textContent = "صفحة " + p.page_number;
+
+          const img = document.createElement("img");
+          img.src = p.image;
+          img.alt = "صفحة " + p.page_number;
+
+          card.appendChild(title);
+          card.appendChild(img);
+          pdfPages.appendChild(card);
+        });
+      } catch (err) {
+        pdfError.textContent = "تعذر الاتصال بالخادم. تأكد من اكتمال التحديث في Render.";
+        pdfStatus.textContent = "";
+      } finally {
+        extractPdfBtn.disabled = false;
+      }
+    });
+  </script>
 </body>
 </html>
