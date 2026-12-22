@@ -185,3 +185,88 @@ parseBtn.addEventListener("click", () => {
     resultBox.appendChild(indBox);
   });
 });
+
+// --- عرض صور صفحات PDF تلقائياً ---
+(function () {
+  const pdfFileInput = document.getElementById("pdfFileInput");
+  const fromPageInput = document.getElementById("fromPage");
+  const toPageInput = document.getElementById("toPage");
+  const extractPdfBtn = document.getElementById("extractPdfBtn");
+  const pdfStatus = document.getElementById("pdfStatus");
+  const pdfError = document.getElementById("pdfError");
+  const pdfPages = document.getElementById("pdfPages");
+
+  if (!extractPdfBtn) return;
+
+  extractPdfBtn.addEventListener("click", async () => {
+    pdfError.textContent = "";
+    pdfStatus.textContent = "";
+    pdfPages.innerHTML = "";
+
+    const file = pdfFileInput.files[0];
+    if (!file) {
+      pdfError.textContent = "يرجى اختيار ملف PDF أولاً.";
+      return;
+    }
+
+    const fromPage = parseInt(fromPageInput.value, 10) || 1;
+    const toPage = parseInt(toPageInput.value, 10) || fromPage;
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("from_page", fromPage);
+    formData.append("to_page", toPage);
+
+    pdfStatus.textContent = "جاري استخراج وعرض الصفحات...";
+    extractPdfBtn.disabled = true;
+
+    try {
+      const response = await fetch("/api/paste-import/render-pdf", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || data.error) {
+        pdfStatus.textContent = "";
+        pdfError.textContent = data.error || "تعذر عرض الصفحات من الملف.";
+        return;
+      }
+
+      const pages = data.pages || [];
+      if (pages.length === 0) {
+        pdfStatus.textContent = "";
+        pdfError.textContent = "لم يتم العثور على صور في النطاق المحدد.";
+        return;
+      }
+
+      pdfStatus.textContent = تم عرض ${pages.length} صفحة بنجاح.;
+      pages.forEach((p) => {
+        const wrapper = document.createElement("div");
+        wrapper.style.marginTop = "14px";
+
+        const title = document.createElement("div");
+        title.textContent = صفحة ${p.page_number || p.page || ""};
+        title.style.fontWeight = "bold";
+        title.style.marginBottom = "6px";
+
+        const img = document.createElement("img");
+        img.src = p.image || data:image/png;base64,${p.image_base64 || p.data};
+        img.alt = title.textContent;
+        img.style.maxWidth = "100%";
+        img.style.border = "1px solid #e5e7eb";
+        img.style.borderRadius = "8px";
+
+        wrapper.appendChild(title);
+        wrapper.appendChild(img);
+        pdfPages.appendChild(wrapper);
+      });
+    } catch (err) {
+      pdfStatus.textContent = "";
+      pdfError.textContent = "حدث خطأ أثناء الاتصال بالسيرفر.";
+    } finally {
+      extractPdfBtn.disabled = false;
+    }
+  });
+})();
