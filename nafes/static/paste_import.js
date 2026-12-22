@@ -1,7 +1,7 @@
-const rawText = document.getElementById("rawText");
+const rawText = document.getElementById("pasteInput");
 const parseBtn = document.getElementById("parseBtn");
 const clearBtn = document.getElementById("clearBtn");
-const stats = document.getElementById("stats");
+const stats = document.getElementById("textCounter");
 const errorBox = document.getElementById("errorBox");
 const resultBox = document.getElementById("resultBox");
 
