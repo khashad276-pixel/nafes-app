@@ -99,5 +99,6 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     @app.errorhandler(500)
     def boom(_e):
         return jsonify({"error": "خطأ داخلي في الخادم"}), 500
-
+    from .routes.paste_import import paste_import_bp
+    app.register_blueprint(paste_import_bp)
     return app
