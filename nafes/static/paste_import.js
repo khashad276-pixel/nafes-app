@@ -9,7 +9,7 @@ function updateStats() {
   const text = rawText.value.trim();
   const lines = text ? text.split(/\r?\n/).filter((l) => l.trim()).length : 0;
   const words = text ? text.split(/\s+/).length : 0;
-  stats.textContent = الأسطر: ${lines} | الكلمات: ${words};
+  stats.textContent = "الأسطر: " + lines + " | الكلمات: " + words;
 }
 
 rawText.addEventListener("input", updateStats);
@@ -49,7 +49,7 @@ parseBtn.addEventListener("click", async () => {
       input.type = "text";
       input.value = line;
       const label = document.createElement("span");
-      label.textContent = ${idx + 1}.;
+      label.textContent = (idx + 1) + ".";
       card.appendChild(label);
       card.appendChild(input);
       resultBox.appendChild(card);
@@ -57,3 +57,4 @@ parseBtn.addEventListener("click", async () => {
   } catch (e) {
     errorBox.textContent = "تعذر الاتصال بالخادم.";
   }
+});
