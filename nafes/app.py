@@ -102,3 +102,34 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     from .routes.paste_import import paste_import_bp
     app.register_blueprint(paste_import_bp)
     return app
+# --- مسارات التظليل الإلكتروني (OMR) ---
+DEMO_ANSWER_KEY = {
+    "1": "أ",
+    "2": "ج",
+    "3": "ب",
+    "4": "د",
+    "5": "أ",
+}
+
+@app.route("/omr-exam/<exam_id>")
+def view_omr_exam(exam_id):
+    return render_template(
+        "omr_exam.html",
+        exam_id=exam_id,
+        exam_title="اختبار نافس - التظليل الإلكتروني",
+        pdf_url="/static/uploads/sample_exam.pdf",  # لاحقاً نربطه بملف PDF حقيقي
+        total_questions=len(DEMO_ANSWER_KEY),
+    )
+
+@app.route("/api/omr-exam/submit", methods=["POST"])
+def submit_omr_exam():
+    data = request.get_json(silent=True) or {}
+    answers = data.get("answers", {})
+
+    score = 0
+    total = len(DEMO_ANSWER_KEY)
+    for q_num, correct_opt in DEMO_ANSWER_KEY.items():
+        if answers.get(str(q_num)) == correct_opt:
+            score += 1
+
+    return jsonify({"status": "ok", "score": score, "total": total})
