@@ -100,9 +100,8 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     def boom(_e):
         return jsonify({"error": "خطأ داخلي في الخادم"}), 500
     from .routes.paste_import import paste_import_bp
-    app.register_blueprint(paste_import_bp)
-    return app
-# --- مسارات التظليل الإلكتروني (OMR) ---
+   app.register_blueprint(paste_import_bp)
+    # --- مسارات التظليل الإلكتروني (OMR) ---
 DEMO_ANSWER_KEY = {
     "1": "أ",
     "2": "ج",
@@ -133,3 +132,5 @@ def submit_omr_exam():
             score += 1
 
     return jsonify({"status": "ok", "score": score, "total": total})
+
+return app
