@@ -351,6 +351,25 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
                 "students": students,
             })
         finally:
-            con.close()
+            con.close() 
+        from flask import redirect
+
+    @app.get("/e")
+    def short_exam():
+        return redirect("/omr-exam/test1")
+
+    @app.get("/r")
+    def short_report():
+        return redirect("/omr-report/test1")
+
+    @app.get("/s")
+    def short_schools():
+        return redirect("/admin/schools")
+
+    @app.get("/p")
+    def short_paste():
+        return redirect("/paste-import")
 
     return app
+
+    
