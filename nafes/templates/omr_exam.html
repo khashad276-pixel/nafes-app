@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ exam_title }}</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: "Tajawal", "Segoe UI", Tahoma, sans-serif; background: #f4f6f9; color: #1f2937; direction: rtl; line-height: 1.5; }
+    .omr-wrapper { max-width: 1100px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 20px; }
+    .omr-header { background: #fff; padding: 14px 20px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    .omr-header h1 { font-size: 1.25rem; color: #0f5132; }
+    .omr-stats { display: flex; gap: 14px; font-size: 0.95rem; font-weight: 600; }
+    .badge { background: #e9f5ee; color: #0f5132; padding: 4px 12px; border-radius: 999px; }
+    .pdf-section { background: #fff; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); overflow: hidden; border: 1px solid #d1d5db; }
+    .section-bar { background: #0f5132; color: #fff; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; font-size: 0.95rem; }
+    .pdf-controls { display: flex; align-items: center; gap: 8px; }
+    .btn-small { background: #fff; color: #0f5132; border: none; padding: 4px 10px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 0.85rem; }
+    .pdf-container { width: 100%; height: 55vh; min-height: 400px; overflow-y: auto; background: #525659; display: flex; flex-direction: column; align-items: center; padding: 12px; gap: 12px; }
+    .pdf-canvas { max-width: 100%; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.3); }
+    .sheet-section { background: #fff; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); border: 2px solid #0f5132; padding: 20px; }
+    .sheet-title { text-align: center; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 2px dashed #cbd5e1; }
+    .sheet-title h2 { font-size: 1.2rem; color: #0f5132; }
+    .sheet-title p { font-size: 0.9rem; color: #4b5563; }
+    .bubble-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 20px; }
+    .question-row { display: flex; align-items: center; justify-content: space-between; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 12px; }
+    .question-row.answered { border-color: #198754; background: #f0fdf4; }
+    .q-number { font-weight: 700; color: #111827; min-width: 30px; font-size: 1rem; }
+    .bubbles-group { display: flex; gap: 10px; }
+    .bubble-label { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .bubble-label input[type="radio"] { display: none; }
+    .bubble-circle { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #374151; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.95rem; color: #111827; background: #fff; user-select: none; }
+    .bubble-label input[type="radio"]:checked + .bubble-circle { background: #111827; border-color: #111827; color: #fff; }
+    .sheet-actions { margin-top: 24px; display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+    .btn-submit { background: #0f5132; color: #fff; border: none; padding: 12px 32px; border-radius: 8px; font-size: 1.05rem; font-weight: 700; cursor: pointer; }
+    .btn-reset { background: #e5e7eb; color: #1f2937; border: none; padding: 12px 24px; border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer; }
+    .result-box { margin-top: 16px; padding: 14px; border-radius: 8px; text-align: center; font-weight: 700; display: none; }
+    .result-box.success { display: block; background: #d1e7dd; color: #0f5132; border: 1px solid #badbcc; }
+    .result-box.error { display: block; background: #f8d7da; color: #842029; border: 1px solid #f5c2c7; }
+    @media (max-width: 600px) { .pdf-container { height: 45vh; } .bubble-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div
+    class="omr-wrapper"
+    id="omrApp"
+    data-exam-id="{{ exam_id }}"
+    data-pdf-url="{{ pdf_url }}"
+    data-total-questions="{{ total_questions }}"
+    data-submit-url="{{ url_for('submit_omr_exam') }}"
+  >
+    <header class="omr-header">
+      <h1>{{ exam_title }}</h1>
+      <div class="omr-stats">
+        <span class="badge">تم تظليل: <span id="answeredCount">0</span></span>
+        <span class="badge">المتبقي: <span id="remainingCount">{{ total_questions }}</span></span>
+      </div>
+    </header>
+
+    <section class="pdf-section">
+      <div class="section-bar">
+        <span>ورقة الأسئلة (PDF)</span>
+        <div class="pdf-controls">
+          <button type="button" class="btn-small" id="zoomOutBtn">-</button>
+          <button type="button" class="btn-small" id="zoomInBtn">+</button>
+        </div>
+      </div>
+      <div class="pdf-container" id="pdfContainer"></div>
+    </section>
+
+    <section class="sheet-section">
+      <div class="sheet-title">
+        <h2>ورقة الإجابة والتظليل الإلكتروني</h2>
+        <p>اضغط على الدائرة (أ، ب، ج، د) لتظليل الإجابة الصحيحة لكل سؤال</p>
+      </div>
+      <div class="bubble-grid" id="bubbleGrid"></div>
+      <div class="sheet-actions">
+        <button type="button" class="btn-submit" id="submitExamBtn">تسليم ورقة الإجابة</button>
+        <button type="button" class="btn-reset" id="resetExamBtn">مسح التظليل</button>
+      </div>
+      <div class="result-box" id="resultBox"></div>
+    </section>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/omr_exam.js') }}" defer></script>
+</body>
+</html>
