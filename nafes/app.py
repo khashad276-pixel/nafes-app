@@ -116,6 +116,10 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     def health():
         return jsonify({"ok": True, "node_role": app.config["NODE_ROLE"]})
 
+    @app.get("/admin/schools")
+    def admin_schools_page():
+        return render_template("admin_schools.html")
+
     # --- مسارات إدارة المدارس ومفتاح تفعيل/تعطيل الخدمة (لمسؤول نافس فقط) ---
     @app.get("/api/admin/schools")
     def admin_list_schools():
