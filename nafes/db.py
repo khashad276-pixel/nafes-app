@@ -18,7 +18,8 @@ COMMON = ("school_id TEXT, version INTEGER NOT NULL DEFAULT 1, "
 TABLES = {
     "schools": """name TEXT NOT NULL, edu_admin TEXT, logo_path TEXT, contact TEXT, officials TEXT,
         plan TEXT NOT NULL DEFAULT 'trial', status TEXT NOT NULL DEFAULT 'active',
-        max_users INTEGER NOT NULL DEFAULT 50, license_expires TEXT""",
+        service_enabled INTEGER NOT NULL DEFAULT 1, max_users INTEGER NOT NULL DEFAULT 50,
+        license_expires TEXT, notes TEXT""",
     "users": """username TEXT NOT NULL, password_hash TEXT NOT NULL, full_name TEXT NOT NULL,
         role TEXT NOT NULL, stage TEXT, active INTEGER NOT NULL DEFAULT 1, phone_enc TEXT,
         must_change_password INTEGER NOT NULL DEFAULT 0""",
@@ -39,7 +40,7 @@ TABLES = {
         unit_id TEXT, lesson_id TEXT, skill_id TEXT NOT NULL, qtype TEXT NOT NULL, stem TEXT NOT NULL,
         options TEXT, answer TEXT NOT NULL, page_no INTEGER NOT NULL, excerpt TEXT NOT NULL,
         difficulty TEXT NOT NULL, origin TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
-   created_by TEXT, reviewed_by TEXT, purpose TEXT NOT NULL DEFAULT 'exam', image_data TEXT""",
+        created_by TEXT, reviewed_by TEXT, purpose TEXT NOT NULL DEFAULT 'exam', image_data TEXT""",
     "exams": """title TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'subject', grade TEXT, term TEXT,
         subject TEXT, owner_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', share_token TEXT,
         published_at TEXT, phase TEXT NOT NULL DEFAULT 'pre', plan_id TEXT, duration_min INTEGER,
@@ -132,10 +133,17 @@ def init_db(con, seed_matrix=True):
     con.executescript(LOCAL_ONLY)
     for name, cols in TABLES.items():
         con.execute(f"CREATE TABLE IF NOT EXISTS {name} (id TEXT PRIMARY KEY, {cols}, {COMMON})")
+
+    # ترقية تلقائية للجداول القائمة بدون حذف البيانات
     if "image_data" not in table_columns(con, "questions"):
         con.execute("ALTER TABLE questions ADD COLUMN image_data TEXT")
-    con.executescript(INDEXES)
+    school_cols = table_columns(con, "schools")
+    if "service_enabled" not in school_cols:
+        con.execute("ALTER TABLE schools ADD COLUMN service_enabled INTEGER NOT NULL DEFAULT 1")
+    if "notes" not in school_cols:
+        con.execute("ALTER TABLE schools ADD COLUMN notes TEXT")
 
+    con.executescript(INDEXES)
 
     row = con.execute("SELECT v FROM node_meta WHERE k='node_id'").fetchone()
     if not row:
@@ -238,6 +246,49 @@ class Repo:
 
     def activity(self, actor_id, kind, text):
         return self.insert("activities", {"actor_id": actor_id, "kind": kind, "text": text})
+
+
+# ---- دوال إدارة المدارس ومفتاح الخدمة (على مستوى المنصة) ----
+def list_schools(con, include_disabled=True):
+    sql = "SELECT * FROM schools WHERE deleted=0"
+    if not include_disabled:
+        sql += " AND service_enabled=1 AND status='active'"
+    sql += " ORDER BY name"
+    return [dict(r) for r in con.execute(sql)]
+
+
+def get_school(con, school_id):
+    r = con.execute("SELECT * FROM schools WHERE id=? AND deleted=0", (school_id,)).fetchone()
+    return dict(r) if r else None
+
+
+def is_school_service_enabled(con, school_id):
+    """يتحقق هل الخدمة مفعلة لهذه المدرسة أم معطلة."""
+    if not school_id:
+        return True
+    s = get_school(con, school_id)
+    if not s:
+        return False
+    return bool(s.get("service_enabled", 1)) and s.get("status") == "active"
+
+
+def set_school_service(con, school_id, enabled):
+    """تفعيل أو تعطيل الخدمة لمدرسة معينة وتحديث السجل."""
+    s = get_school(con, school_id)
+    if not s:
+        raise KeyError("المدرسة غير موجودة")
+    flag = 1 if enabled else 0
+    status = "active" if enabled else "disabled"
+    v = s["version"] + 1
+    con.execute(
+        "UPDATE schools SET service_enabled=?, status=?, version=?, updated_at=?, origin_node=? WHERE id=?",
+        (flag, status, v, now_iso(), node_id(con), school_id),
+    )
+    con.execute(
+        "INSERT INTO sync_log(tbl,row_id,version,ts) VALUES(?,?,?,?)",
+        ("schools", school_id, v, now_iso()),
+    )
+    return flag
 
 
 @contextmanager
