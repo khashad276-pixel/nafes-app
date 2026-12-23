@@ -5,37 +5,72 @@
 <link rel="manifest" href="/static/manifest.webmanifest"><meta name="theme-color" content="#0b4f6c">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  .nafes-quick-bar {
+  .nafes-side-nav {
+    position: fixed;
+    top: 84px;
+    right: 0;
+    z-index: 9999;
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 10px 14px;
-    background: #0b4f6c;
-    align-items: center;
-    justify-content: center;
+    flex-direction: column;
+    align-items: flex-start;
   }
-  .nafes-quick-bar a {
+  .nafes-side-toggle {
+    background: #0b4f6c;
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-right: none;
+    border-radius: 10px 0 0 10px;
+    padding: 8px 12px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: -2px 2px 10px rgba(0, 0, 0, 0.2);
+    list-style: none;
+    user-select: none;
+  }
+  .nafes-side-toggle::-webkit-details-marker {
+    display: none;
+  }
+  .nafes-side-links {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: rgba(11, 79, 108, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-right: none;
+    border-radius: 12px 0 0 12px;
+    padding: 12px;
+    margin-top: 6px;
+    min-width: 195px;
+    box-shadow: -4px 6px 18px rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(6px);
+  }
+  .nafes-side-links a {
     color: #fff;
     text-decoration: none;
-    background: rgba(255, 255, 255, 0.16);
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    padding: 6px 14px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    padding: 9px 12px;
     border-radius: 8px;
-    font-size: 0.9rem;
+    font-size: 0.88rem;
     font-weight: 600;
+    transition: background 0.15s ease;
   }
-  .nafes-quick-bar a:hover {
+  .nafes-side-links a:hover {
     background: rgba(255, 255, 255, 0.28);
   }
 </style>
 </head>
 <body>
-<nav class="nafes-quick-bar" aria-label="اختصارات منصة نافس">
-  <a href="/e">الاختبارات (تظليل إلكتروني)</a>
-  <a href="/r">تحليل الفصل</a>
-  <a href="/p">لصق الأسئلة</a>
-  <a href="/s">إدارة المدارس</a>
-</nav>
+<details class="nafes-side-nav">
+  <summary class="nafes-side-toggle" aria-label="فتح اختصارات منصة نافس">☰ اختصارات</summary>
+  <nav class="nafes-side-links" aria-label="اختصارات منصة نافس">
+    <a href="/e">الاختبارات (تظليل إلكتروني)</a>
+    <a href="/r">تحليل الفصل</a>
+    <a href="/p">لصق الأسئلة</a>
+    <a href="/s">إدارة المدارس</a>
+  </nav>
+</details>
 <div id="root"></div>
 <script type="module" src="/static/js/app.js"></script>
 </body></html>
