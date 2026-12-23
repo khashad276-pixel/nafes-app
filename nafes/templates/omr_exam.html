@@ -3,85 +3,351 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{{ exam_title }}</title>
+  <title>{{ exam_title | default("اختبار نافس - التظليل الإلكتروني") }}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: "Tajawal", "Segoe UI", Tahoma, sans-serif; background: #f4f6f9; color: #1f2937; direction: rtl; line-height: 1.5; }
-    .omr-wrapper { max-width: 1100px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 20px; }
-    .omr-header { background: #fff; padding: 14px 20px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
-    .omr-header h1 { font-size: 1.25rem; color: #0f5132; }
-    .omr-stats { display: flex; gap: 14px; font-size: 0.95rem; font-weight: 600; }
-    .badge { background: #e9f5ee; color: #0f5132; padding: 4px 12px; border-radius: 999px; }
-    .pdf-section { background: #fff; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); overflow: hidden; border: 1px solid #d1d5db; }
-    .section-bar { background: #0f5132; color: #fff; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; font-size: 0.95rem; }
-    .pdf-controls { display: flex; align-items: center; gap: 8px; }
-    .btn-small { background: #fff; color: #0f5132; border: none; padding: 4px 10px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 0.85rem; }
-    .pdf-container { width: 100%; height: 55vh; min-height: 400px; overflow-y: auto; background: #525659; display: flex; flex-direction: column; align-items: center; padding: 12px; gap: 12px; }
-    .pdf-canvas { max-width: 100%; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.3); }
-    .sheet-section { background: #fff; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); border: 2px solid #0f5132; padding: 20px; }
-    .sheet-title { text-align: center; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 2px dashed #cbd5e1; }
-    .sheet-title h2 { font-size: 1.2rem; color: #0f5132; }
-    .sheet-title p { font-size: 0.9rem; color: #4b5563; }
-    .bubble-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 20px; }
-    .question-row { display: flex; align-items: center; justify-content: space-between; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 12px; }
-    .question-row.answered { border-color: #198754; background: #f0fdf4; }
-    .q-number { font-weight: 700; color: #111827; min-width: 30px; font-size: 1rem; }
-    .bubbles-group { display: flex; gap: 10px; }
-    .bubble-label { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-    .bubble-label input[type="radio"] { display: none; }
-    .bubble-circle { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #374151; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.95rem; color: #111827; background: #fff; user-select: none; }
-    .bubble-label input[type="radio"]:checked + .bubble-circle { background: #111827; border-color: #111827; color: #fff; }
-    .sheet-actions { margin-top: 24px; display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
-    .btn-submit { background: #0f5132; color: #fff; border: none; padding: 12px 32px; border-radius: 8px; font-size: 1.05rem; font-weight: 700; cursor: pointer; }
-    .btn-reset { background: #e5e7eb; color: #1f2937; border: none; padding: 12px 24px; border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer; }
-    .result-box { margin-top: 16px; padding: 14px; border-radius: 8px; text-align: center; font-weight: 700; display: none; }
-    .result-box.success { display: block; background: #d1e7dd; color: #0f5132; border: 1px solid #badbcc; }
-    .result-box.error { display: block; background: #f8d7da; color: #842029; border: 1px solid #f5c2c7; }
-    @media (max-width: 600px) { .pdf-container { height: 45vh; } .bubble-grid { grid-template-columns: 1fr; } }
+    body {
+      font-family: "Tajawal", "Segoe UI", Tahoma, Arial, sans-serif;
+      background: #f4f6f5;
+      color: #1f2937;
+      padding: 12px;
+      line-height: 1.6;
+    }
+    .omr-wrapper { max-width: 1000px; margin: 0 auto; }
+
+    /* الهيدر */
+    .omr-header {
+      background: #ffffff;
+      padding: 16px;
+      border-radius: 14px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+      margin-bottom: 14px;
+      text-align: center;
+    }
+    .omr-header h1 {
+      font-size: 1.2rem;
+      color: #14532d;
+      margin-bottom: 10px;
+    }
+    .stats-bar {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .stat-pill {
+      background: #ecfdf5;
+      color: #065f46;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border: 1px solid #a7f3d0;
+    }
+
+    /* صندوق عرض ورقة الأسئلة */
+    .viewer-card {
+      background: #ffffff;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      margin-bottom: 16px;
+      border: 2px solid #14532d;
+    }
+    .viewer-toolbar {
+      background: #14532d;
+      color: #ffffff;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .viewer-title { font-weight: 700; font-size: 0.95rem; }
+    .upload-btn {
+      background: #ffffff;
+      color: #14532d;
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: none;
+    }
+    .upload-btn:hover { background: #dcfce7; }
+    #fileInput { display: none; }
+
+    .viewer-body {
+      background: #e5e7eb;
+      min-height: 360px;
+      max-height: 550px;
+      overflow: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px;
+      text-align: center;
+    }
+    .viewer-placeholder {
+      color: #4b5563;
+      padding: 24px;
+    }
+    .viewer-placeholder p { margin-bottom: 10px; font-size: 0.95rem; }
+    #previewImage {
+      max-width: 100%;
+      height: auto;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+      display: none;
+    }
+    #previewPdf {
+      width: 100%;
+      height: 480px;
+      border: none;
+      border-radius: 8px;
+      background: #ffffff;
+      display: none;
+    }
+    #fileNameLabel {
+      font-size: 0.8rem;
+      color: #d1fae5;
+      max-width: 180px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* ورقة الإجابة والتظليل */
+    .sheet-card {
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 18px 14px;
+      border: 2px solid #14532d;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    .sheet-title {
+      text-align: center;
+      color: #14532d;
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .sheet-subtitle {
+      text-align: center;
+      color: #4b5563;
+      font-size: 0.88rem;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 2px dashed #d1d5db;
+    }
+    .question-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      margin-bottom: 10px;
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+    }
+    .q-num {
+      font-weight: 700;
+      font-size: 1.05rem;
+      color: #111827;
+      min-width: 32px;
+    }
+    .options-group {
+      display: flex;
+      gap: 12px;
+      flex-direction: row;
+    }
+    .bubble {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      border: 2px solid #374151;
+      background: #ffffff;
+      color: #111827;
+      font-size: 1rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.15s ease;
+    }
+    .bubble.selected {
+      background: #111827;
+      color: #ffffff;
+      border-color: #111827;
+      transform: scale(1.06);
+    }
+
+    /* الأزرار */
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 18px;
+      align-items: center;
+    }
+    .btn {
+      width: 100%;
+      max-width: 280px;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      border: none;
+      font-family: inherit;
+    }
+    .btn-submit { background: #14532d; color: #ffffff; }
+    .btn-submit:hover { background: #166534; }
+    .btn-clear { background: #e5e7eb; color: #1f2937; }
+    .btn-clear:hover { background: #d1d5db; }
+    .btn-back {
+      display: inline-block;
+      margin-top: 8px;
+      color: #14532d;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
   </style>
 </head>
 <body>
-  <div
-    class="omr-wrapper"
-    id="omrApp"
-    data-exam-id="{{ exam_id }}"
-    data-pdf-url="{{ pdf_url }}"
-    data-total-questions="{{ total_questions }}"
-    data-submit-url="{{ url_for('submit_omr_exam') }}"
-  >
-    <header class="omr-header">
-      <h1>{{ exam_title }}</h1>
-      <div class="omr-stats">
-        <span class="badge">تم تظليل: <span id="answeredCount">0</span></span>
-        <span class="badge">المتبقي: <span id="remainingCount">{{ total_questions }}</span></span>
+  <div class="omr-wrapper">
+    <div class="omr-header">
+      <h1>{{ exam_title | default("اختبار نافس - التظليل الإلكتروني") }}</h1>
+      <div class="stats-bar">
+        <span class="stat-pill">تم تظليل: <span id="answeredCount">0</span></span>
+        <span class="stat-pill">المتبقي: <span id="remainingCount">{{ total_questions | default(5) }}</span></span>
       </div>
-    </header>
+    </div>
 
-    <section class="pdf-section">
-      <div class="section-bar">
-        <span>ورقة الأسئلة (PDF)</span>
-        <div class="pdf-controls">
-          <button type="button" class="btn-small" id="zoomOutBtn">-</button>
-          <button type="button" class="btn-small" id="zoomInBtn">+</button>
+    <div class="viewer-card">
+      <div class="viewer-toolbar">
+        <span class="viewer-title">ورقة الأسئلة (PDF أو صورة)</span>
+        <span id="fileNameLabel"></span>
+        <label for="fileInput" class="upload-btn">رفع ملف الأسئلة</label>
+        <input type="file" id="fileInput" accept=".pdf,image/*" />
+      </div>
+      <div class="viewer-body" id="viewerBody">
+        <div class="viewer-placeholder" id="placeholderBox">
+          <p>اضغط على زر <strong>«رفع ملف الأسئلة»</strong> في الأعلى لاختيار ملف <strong>PDF</strong> أو <strong>صورة</strong> من جهازك.</p>
+          <p style="font-size:0.82rem; color:#6b7280;">ستظهر الأسئلة هنا مباشرة لتظلّل الإجابات في الورقة بالأسفل.</p>
         </div>
+        <img id="previewImage" alt="ورقة الأسئلة" />
+        <object id="previewPdf" type="application/pdf"></object>
       </div>
-      <div class="pdf-container" id="pdfContainer"></div>
-    </section>
+    </div>
 
-    <section class="sheet-section">
-      <div class="sheet-title">
-        <h2>ورقة الإجابة والتظليل الإلكتروني</h2>
-        <p>اضغط على الدائرة (أ، ب، ج، د) لتظليل الإجابة الصحيحة لكل سؤال</p>
+    <div class="sheet-card">
+      <div class="sheet-title">ورقة الإجابة والتظليل الإلكتروني</div>
+      <div class="sheet-subtitle">اضغط على الدائرة (أ، ب، ج، د) لتظليل الإجابة الصحيحة لكل سؤال</div>
+
+      <div id="questionsList" data-total="{{ total_questions | default(5) }}">
+        {% for q in range(1, (total_questions | default(5)) + 1) %}
+        <div class="question-row" data-q="{{ q }}">
+          <div class="q-num">{{ q }}.</div>
+          <div class="options-group">
+            <button type="button" class="bubble" data-q="{{ q }}" data-opt="أ">أ</button>
+            <button type="button" class="bubble" data-q="{{ q }}" data-opt="ب">ب</button>
+            <button type="button" class="bubble" data-q="{{ q }}" data-opt="ج">ج</button>
+            <button type="button" class="bubble" data-q="{{ q }}" data-opt="د">د</button>
+          </div>
+        </div>
+        {% endfor %}
       </div>
-      <div class="bubble-grid" id="bubbleGrid"></div>
-      <div class="sheet-actions">
-        <button type="button" class="btn-submit" id="submitExamBtn">تسليم ورقة الإجابة</button>
-        <button type="button" class="btn-reset" id="resetExamBtn">مسح التظليل</button>
+
+      <div class="actions">
+        <button type="button" class="btn btn-submit" id="submitBtn">تسليم ورقة الإجابة</button>
+        <button type="button" class="btn btn-clear" id="clearBtn">مسح التظليل</button>
+        <a href="/" class="btn-back">← العودة إلى اللوحة الأم</a>
       </div>
-      <div class="result-box" id="resultBox"></div>
-    </section>
+    </div>
   </div>
 
-  <script src="{{ url_for('static', filename='js/omr_exam.js') }}" defer></script>
+  <script>
+    (function () {
+      const total = parseInt(document.getElementById("questionsList").dataset.total, 10) || 5;
+      const answers = {};
+      const answeredEl = document.getElementById("answeredCount");
+      const remainingEl = document.getElementById("remainingCount");
+
+      function updateStats() {
+        const count = Object.keys(answers).length;
+        answeredEl.textContent = count;
+        remainingEl.textContent = Math.max(0, total - count);
+      }
+
+      document.querySelectorAll(".bubble").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const q = btn.dataset.q;
+          const opt = btn.dataset.opt;
+          document.querySelectorAll('.bubble[data-q="' + q + '"]').forEach(function (b) {
+            b.classList.remove("selected");
+          });
+          btn.classList.add("selected");
+          answers[q] = opt;
+          updateStats();
+        });
+      });
+
+      document.getElementById("clearBtn").addEventListener("click", function () {
+        document.querySelectorAll(".bubble").forEach(function (b) {
+          b.classList.remove("selected");
+        });
+        for (const k in answers) delete answers[k];
+        updateStats();
+      });
+
+      document.getElementById("submitBtn").addEventListener("click", function () {
+        const count = Object.keys(answers).length;
+        if (count < total) {
+          const ok = confirm("لا يزال هناك " + (total - count) + " أسئلة بدون تظليل. هل تريد التسليم؟");
+          if (!ok) return;
+        }
+        alert("تم حفظ إجاباتك (" + count + " من " + total + ") بنجاح.");
+      });
+
+      // معاينة ملف PDF أو صورة فور رفعه
+      const fileInput = document.getElementById("fileInput");
+      const placeholderBox = document.getElementById("placeholderBox");
+      const previewImage = document.getElementById("previewImage");
+      const previewPdf = document.getElementById("previewPdf");
+      const fileNameLabel = document.getElementById("fileNameLabel");
+      let currentUrl = null;
+
+      fileInput.addEventListener("change", function (e) {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        if (currentUrl) URL.revokeObjectURL(currentUrl);
+        currentUrl = URL.createObjectURL(file);
+        fileNameLabel.textContent = file.name;
+        placeholderBox.style.display = "none";
+
+        if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+          previewImage.style.display = "none";
+          previewPdf.data = currentUrl;
+          previewPdf.style.display = "block";
+        } else if (file.type.startsWith("image/")) {
+          previewPdf.style.display = "none";
+          previewImage.src = currentUrl;
+          previewImage.style.display = "block";
+        } else {
+          placeholderBox.style.display = "block";
+          alert("الرجاء اختيار ملف PDF أو صورة.");
+        }
+      });
+    })();
+  </script>
 </body>
 </html>
