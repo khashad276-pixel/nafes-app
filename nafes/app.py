@@ -1,7 +1,7 @@
 """مصنع تطبيق منصة نافس الذكية المدرسية."""
 import os
 
-from flask import Flask, g, jsonify, render_template, send_from_directory
+from flask import Flask, g, jsonify, render_template, request, send_from_directory
 
 from . import auth, db as dbm
 from .security import Keys
@@ -38,6 +38,34 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     def _load():
         g.user = None
         auth.load_user()
+        # التحقق من مفتاح تفعيل الخدمة للمدرسة (يُستثنى مسؤول المنصة ومسارات النظام الأساسية)
+        if g.user and g.user.get("role") != "naafes_admin":
+            school_id = g.user.get("school_id")
+            path = request.path or ""
+            exempt = (
+                path.startswith("/static/")
+                or path.startswith("/api/health")
+                or path.startswith("/api/auth/")
+                or path.startswith("/api/admin/schools")
+            )
+            if school_id and not exempt:
+                con = g.get("con")
+                created_con = False
+                if con is None:
+                    con = dbm.connect(app.config["DB_PATH"])
+                    g.con = con
+                    created_con = True
+                if not dbm.is_school_service_enabled(con, school_id):
+                    if path.startswith("/api/"):
+                        return jsonify({"error": "الخدمة موقوفة مؤقتاً لهذه المدرسة. يرجى التواصل مع إدارة المنصة."}), 403
+                    return (
+                        "<!doctype html><html lang='ar' dir='rtl'><head><meta charset='utf-8'>"
+                        "<title>الخدمة موقوفة</title></head>"
+                        "<body style='font-family:sans-serif;text-align:center;padding:60px;'>"
+                        "<h2>الخدمة موقوفة مؤقتاً لهذه المدرسة</h2>"
+                        "<p>يرجى التواصل مع مسؤول منصة نافس لإعادة التفعيل.</p></body></html>",
+                        403,
+                    )
 
     @app.teardown_appcontext
     def _close(_exc):
@@ -88,13 +116,40 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     def health():
         return jsonify({"ok": True, "node_role": app.config["NODE_ROLE"]})
 
+    # --- مسارات إدارة المدارس ومفتاح تفعيل/تعطيل الخدمة (لمسؤول نافس فقط) ---
+    @app.get("/api/admin/schools")
+    def admin_list_schools():
+        if not g.user or g.user.get("role") != "naafes_admin":
+            return jsonify({"error": "غير مصرح"}), 403
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            return jsonify({"schools": dbm.list_schools(con, include_disabled=True)})
+        finally:
+            con.close()
+
+    @app.post("/api/admin/schools/<school_id>/toggle-service")
+    def admin_toggle_school_service(school_id):
+        if not g.user or g.user.get("role") != "naafes_admin":
+            return jsonify({"error": "غير مصرح"}), 403
+        data = request.get_json(silent=True) or {}
+        if "enabled" not in data:
+            return jsonify({"error": "يجب تمرير الحقل enabled (true أو false)"}), 400
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            flag = dbm.set_school_service(con, school_id, bool(data["enabled"]))
+            return jsonify({"ok": True, "school_id": school_id, "service_enabled": flag})
+        except KeyError as e:
+            return jsonify({"error": str(e)}), 404
+        finally:
+            con.close()
+
     @app.errorhandler(413)
     def too_big(_e):
         return jsonify({"error": "الملف أكبر من الحد المسموح"}), 413
 
     @app.errorhandler(404)
     def nf(_e):
-        return jsonify({"error": "غير موجود"}), 404 
+        return jsonify({"error": "غير موجود"}), 404
 
     @app.errorhandler(500)
     def boom(_e):
