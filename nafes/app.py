@@ -2,7 +2,7 @@
 import json
 import os
 
-from flask import Flask, g, jsonify, render_template, request, send_from_directory
+from flask import Flask, g, jsonify, redirect, render_template, request, send_from_directory
 
 from . import auth, db as dbm, omr_store
 from .security import Keys
@@ -351,9 +351,9 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
                 "students": students,
             })
         finally:
-            con.close() 
-        from flask import redirect
+            con.close()
 
+    # --- اختصارات الروابط القصيرة ---
     @app.get("/e")
     def short_exam():
         return redirect("/omr-exam/test1")
@@ -371,5 +371,3 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         return redirect("/paste-import")
 
     return app
-
-    
