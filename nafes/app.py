@@ -353,6 +353,70 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         finally:
             con.close()
 
+    # --- شاشة إدارة الاختبارات والاعتماد والخطط ---
+    @app.get("/b")
+    def short_builder():
+        return render_template("omr_builder.html")
+
+    @app.get("/api/omr/exams")
+    def api_list_omr_exams():
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        school_id = g.user.get("school_id") or "default"
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            rows = con.execute(
+                "SELECT * FROM omr_exams WHERE school_id = ? ORDER BY created_at DESC",
+                (school_id,),
+            ).fetchall()
+            exams = []
+            for r in rows:
+                chain = json.loads(r["approval_chain_json"] or "[]")
+                step = int(r["current_step"])
+                exams.append({
+                    "id": r["id"],
+                    "title": r["title"],
+                    "subject": r["subject"],
+                    "grade_name": r["grade_name"],
+                    "class_name": r["class_name"],
+                    "status": r["status"],
+                    "next_role": chain[step] if step < len(chain) else None,
+                })
+            return jsonify({"exams": exams})
+        finally:
+            con.close()
+
+    @app.get("/api/omr/plans")
+    def api_list_omr_plans():
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        school_id = g.user.get("school_id") or "default"
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            rows = con.execute(
+                "SELECT * FROM omr_plans WHERE school_id = ? ORDER BY created_at DESC LIMIT 100",
+                (school_id,),
+            ).fetchall()
+            return jsonify({"plans": [dict(r) for r in rows]})
+        finally:
+            con.close()
+
+    @app.post("/api/omr/plans/<plan_id>/approve")
+    def api_approve_omr_plan(plan_id):
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        school_id = g.user.get("school_id") or "default"
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            con.execute(
+                "UPDATE omr_plans SET status = 'approved', approved_by = ? WHERE id = ? AND school_id = ?",
+                (str(g.user.get("id") or "teacher"), plan_id, school_id),
+            )
+            con.commit()
+            return jsonify({"ok": True})
+        finally:
+            con.close()
+
     # --- اختصارات الروابط القصيرة ---
     @app.get("/e")
     def short_exam():
