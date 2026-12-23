@@ -3,5 +3,39 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>منصة نافس الذكية المدرسية</title>
 <link rel="manifest" href="/static/manifest.webmanifest"><meta name="theme-color" content="#0b4f6c">
-<link rel="stylesheet" href="/static/css/app.css"></head>
-<body><div id="root"></div><script type="module" src="/static/js/app.js"></script></body></html>
+<link rel="stylesheet" href="/static/css/app.css">
+<style>
+  .nafes-quick-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 14px;
+    background: #0b4f6c;
+    align-items: center;
+    justify-content: center;
+  }
+  .nafes-quick-bar a {
+    color: #fff;
+    text-decoration: none;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    padding: 6px 14px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  .nafes-quick-bar a:hover {
+    background: rgba(255, 255, 255, 0.28);
+  }
+</style>
+</head>
+<body>
+<nav class="nafes-quick-bar" aria-label="اختصارات منصة نافس">
+  <a href="/e">الاختبارات (تظليل إلكتروني)</a>
+  <a href="/r">تحليل الفصل</a>
+  <a href="/p">لصق الأسئلة</a>
+  <a href="/s">إدارة المدارس</a>
+</nav>
+<div id="root"></div>
+<script type="module" src="/static/js/app.js"></script>
+</body></html>
