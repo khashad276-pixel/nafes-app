@@ -1,9 +1,10 @@
 """مصنع تطبيق منصة نافس الذكية المدرسية."""
+import json
 import os
 
 from flask import Flask, g, jsonify, render_template, request, send_from_directory
 
-from . import auth, db as dbm
+from . import auth, db as dbm, omr_store
 from .security import Keys
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -29,6 +30,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     app.secret_key = app.keys.secret
     c = dbm.connect(app.config["DB_PATH"])
     dbm.init_db(c, seed_matrix=(node_role == "central"))
+    omr_store.init_omr_tables(c)
     c.close()
     if not testing and os.environ.get("NAFES_AUTO_BACKUP", "1") != "0":
         from .services import backup as _bk
@@ -50,11 +52,9 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
             )
             if school_id and not exempt:
                 con = g.get("con")
-                created_con = False
                 if con is None:
                     con = dbm.connect(app.config["DB_PATH"])
                     g.con = con
-                    created_con = True
                 if not dbm.is_school_service_enabled(con, school_id):
                     if path.startswith("/api/"):
                         return jsonify({"error": "الخدمة موقوفة مؤقتاً لهذه المدرسة. يرجى التواصل مع إدارة المنصة."}), 403
@@ -162,7 +162,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     from .routes.paste_import import paste_import_bp
     app.register_blueprint(paste_import_bp)
 
-    # --- مسارات التظليل الإلكتروني (OMR) ---
+    # --- مسارات التظليل الإلكتروني (OMR) والاعتماد والتحليل الجماعي ---
     DEMO_ANSWER_KEY = {
         "1": "أ",
         "2": "ج",
@@ -181,17 +181,176 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
             total_questions=len(DEMO_ANSWER_KEY),
         )
 
+    @app.post("/api/omr/exams")
+    def api_create_omr_exam():
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        data = request.get_json(silent=True) or {}
+        school_id = g.user.get("school_id") or data.get("school_id") or "default"
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            res = omr_store.create_omr_exam(
+                con,
+                school_id=school_id,
+                title=data.get("title") or "اختبار نافس",
+                subject=data.get("subject") or "",
+                grade_name=data.get("grade_name") or "",
+                class_name=data.get("class_name") or "",
+                creator_id=str(g.user.get("id") or "user"),
+                creator_role=str(g.user.get("role") or "teacher"),
+                images=data.get("images") or [],
+                answer_key=data.get("answer_key") or DEMO_ANSWER_KEY,
+                skills_map=data.get("skills_map") or {},
+            )
+            return jsonify({"ok": True, **res})
+        finally:
+            con.close()
+
+    @app.post("/api/omr/exams/<exam_id>/approve")
+    def api_approve_omr_exam(exam_id):
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        school_id = g.user.get("school_id") or "default"
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            res = omr_store.approve_omr_exam(
+                con,
+                exam_id=exam_id,
+                approver_id=str(g.user.get("id") or "user"),
+                approver_role=str(g.user.get("role") or "teacher"),
+                school_id=school_id,
+            )
+            return jsonify({"ok": True, **res})
+        except KeyError as e:
+            return jsonify({"error": str(e)}), 404
+        except PermissionError as e:
+            return jsonify({"error": str(e)}), 403
+        finally:
+            con.close()
+
     @app.route("/api/omr-exam/submit", methods=["POST"])
     def submit_omr_exam():
         data = request.get_json(silent=True) or {}
         answers = data.get("answers", {})
+        exam_id = str(data.get("exam_id") or "test1")
+        school_id = (g.user.get("school_id") if g.user else None) or data.get("school_id") or "default"
 
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            row = con.execute(
+                "SELECT id FROM omr_exams WHERE id = ? AND school_id = ?",
+                (exam_id, school_id),
+            ).fetchone()
+            if row:
+                res = omr_store.save_submission_and_draft_plan(
+                    con,
+                    exam_id=exam_id,
+                    school_id=school_id,
+                    grade_name=str(data.get("grade_name") or ""),
+                    class_name=str(data.get("class_name") or ""),
+                    student_id=str(data.get("student_id") or data.get("student_name") or "guest"),
+                    student_name=str(data.get("student_name") or "طالب"),
+                    answers=answers,
+                )
+                return jsonify({"status": "ok", **res})
+        finally:
+            con.close()
+
+        # وضع التجربة السريعة عند عدم وجود الاختبار في القاعدة بعد
         score = 0
         total = len(DEMO_ANSWER_KEY)
         for q_num, correct_opt in DEMO_ANSWER_KEY.items():
             if answers.get(str(q_num)) == correct_opt:
                 score += 1
-
         return jsonify({"status": "ok", "score": score, "total": total})
+
+    @app.get("/omr-report/<exam_id>")
+    def view_omr_class_report(exam_id):
+        class_name = request.args.get("class_name", "")
+        grade_name = request.args.get("grade_name", "")
+        subject = request.args.get("subject", "")
+        return render_template(
+            "omr_class_report.html",
+            exam_id=exam_id,
+            class_name=class_name,
+            grade_name=grade_name,
+            subject=subject,
+        )
+
+    @app.get("/api/omr/class-report/<exam_id>")
+    def api_omr_class_report(exam_id):
+        class_name = (request.args.get("class_name") or "").strip()
+        school_id = (g.user.get("school_id") if g.user else None) or request.args.get("school_id") or "default"
+
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            exam = con.execute(
+                "SELECT * FROM omr_exams WHERE id = ? AND school_id = ?",
+                (exam_id, school_id),
+            ).fetchone()
+            if not exam:
+                return jsonify({
+                    "title": "التحليل الجماعي للفصل (معاينة)",
+                    "grade_name": "",
+                    "class_name": class_name or "الكل",
+                    "subject": "",
+                    "skills": [],
+                    "students": [],
+                })
+
+            if class_name:
+                rows = con.execute(
+                    """
+                    SELECT student_name, score, total, percent, skill_results_json
+                    FROM omr_submissions
+                    WHERE exam_id = ? AND school_id = ? AND class_name = ?
+                    ORDER BY student_name ASC
+                    """,
+                    (exam_id, school_id, class_name),
+                ).fetchall()
+            else:
+                rows = con.execute(
+                    """
+                    SELECT student_name, score, total, percent, skill_results_json
+                    FROM omr_submissions
+                    WHERE exam_id = ? AND school_id = ?
+                    ORDER BY student_name ASC
+                    """,
+                    (exam_id, school_id),
+                ).fetchall()
+
+            agg_skills: dict[str, dict[str, int]] = {}
+            students = []
+            for r in rows:
+                students.append({
+                    "student_name": r["student_name"],
+                    "score": r["score"],
+                    "total": r["total"],
+                    "percent": r["percent"],
+                })
+                sr = json.loads(r["skill_results_json"] or "{}")
+                for sname, st in sr.items():
+                    agg_skills.setdefault(sname, {"correct": 0, "total": 0})
+                    agg_skills[sname]["correct"] += int(st.get("correct", 0))
+                    agg_skills[sname]["total"] += int(st.get("total", 0))
+
+            skills = [
+                {
+                    "name": sname,
+                    "percent": round((st["correct"] / st["total"]) * 100, 1) if st["total"] > 0 else 0.0,
+                }
+                for sname, st in agg_skills.items()
+            ]
+
+            return jsonify({
+                "title": exam["title"],
+                "grade_name": exam["grade_name"],
+                "class_name": class_name or exam["class_name"] or "الكل",
+                "subject": exam["subject"],
+                "skills": skills,
+                "students": students,
+            })
+        finally:
+            con.close()
 
     return app
