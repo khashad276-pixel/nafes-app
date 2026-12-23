@@ -53,118 +53,205 @@
   const previewPdf = document.getElementById("previewPdf");
   const viewerBody = document.getElementById("viewerBody");
   const fileNameLabel = document.getElementById("fileNameLabel");
-  const progressBox = document.getElementById("progressBox");
-  const progressBar = document.getElementById("progressBar");
-  const progressText = document.getElementById("progressText");
 
-  let pdfPagesBox = document.getElementById("pdfPagesBox");
-  if (!pdfPagesBox && viewerBody) {
-    pdfPagesBox = document.createElement("div");
-    pdfPagesBox.id = "pdfPagesBox";
-    pdfPagesBox.style.width = "100%";
-    pdfPagesBox.style.display = "none";
-    viewerBody.appendChild(pdfPagesBox);
+  let currentUrls = [];
+  let zoomLevel = 100;
+
+  // شريط أزرار الزوم
+  let zoomBar = document.getElementById("zoomBar");
+  if (!zoomBar && viewerBody) {
+    zoomBar = document.createElement("div");
+    zoomBar.id = "zoomBar";
+    zoomBar.style.display = "none";
+    zoomBar.style.gap = "8px";
+    zoomBar.style.justifyContent = "center";
+    zoomBar.style.alignItems = "center";
+    zoomBar.style.padding = "8px";
+    zoomBar.style.background = "#f8fafc";
+    zoomBar.style.borderRadius = "8px";
+    zoomBar.style.marginBottom = "10px";
+    zoomBar.style.position = "sticky";
+    zoomBar.style.top = "0";
+    zoomBar.style.zIndex = "10";
+    zoomBar.style.border = "1px solid #e2e8f0";
+
+    const btnStyle =
+      "padding:6px 14px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; font-weight:700; cursor:pointer; font-size:0.95rem;";
+
+    const btnOut = document.createElement("button");
+    btnOut.type = "button";
+    btnOut.textContent = "تصغير −";
+    btnOut.style.cssText = btnStyle;
+
+    const zoomText = document.createElement("span");
+    zoomText.id = "zoomText";
+    zoomText.textContent = "100%";
+    zoomText.style.fontWeight = "700";
+    zoomText.style.minWidth = "48px";
+    zoomText.style.textAlign = "center";
+
+    const btnIn = document.createElement("button");
+    btnIn.type = "button";
+    btnIn.textContent = "تكبير +";
+    btnIn.style.cssText = btnStyle;
+
+    const btnReset = document.createElement("button");
+    btnReset.type = "button";
+    btnReset.textContent = "الأصلي";
+    btnReset.style.cssText = btnStyle;
+
+    zoomBar.appendChild(btnOut);
+    zoomBar.appendChild(zoomText);
+    zoomBar.appendChild(btnIn);
+    zoomBar.appendChild(btnReset);
+    viewerBody.appendChild(zoomBar);
+
+    function applyZoom() {
+      zoomText.textContent = zoomLevel + "%";
+      document.querySelectorAll("#pagesBox img").forEach(function (img) {
+        img.style.width = zoomLevel + "%";
+        img.style.maxWidth = "none";
+      });
+    }
+
+    btnIn.addEventListener("click", function () {
+      if (zoomLevel < 300) {
+        zoomLevel += 25;
+        applyZoom();
+      }
+    });
+    btnOut.addEventListener("click", function () {
+      if (zoomLevel > 50) {
+        zoomLevel -= 25;
+        applyZoom();
+      }
+    });
+    btnReset.addEventListener("click", function () {
+      zoomLevel = 100;
+      applyZoom();
+    });
+  }
+
+  // حاوية الصور مع تمرير أفقي عند التكبير
+  let pagesBox = document.getElementById("pagesBox");
+  if (!pagesBox && viewerBody) {
+    pagesBox = document.createElement("div");
+    pagesBox.id = "pagesBox";
+    pagesBox.style.width = "100%";
+    pagesBox.style.overflowX = "auto";
+    pagesBox.style.display = "none";
+    viewerBody.appendChild(pagesBox);
+  }
+
+  // نافذة تكبير ملء الشاشة عند لمس أي صورة
+  let modal = document.getElementById("imgZoomModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "imgZoomModal";
+    modal.style.cssText =
+      "display:none; position:fixed; inset:0; background:rgba(0,0,0,0.92); z-index:9999; overflow:auto; text-align:center; padding:16px;";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.textContent = "✕ إغلاق";
+    closeBtn.style.cssText =
+      "position:fixed; top:14px; left:14px; z-index:10000; padding:8px 16px; border:none; border-radius:8px; background:#ef4444; color:#fff; font-weight:700; cursor:pointer;";
+    const modalImg = document.createElement("img");
+    modalImg.id = "modalZoomImg";
+    modalImg.style.cssText =
+      "max-width:none; width:100%; height:auto; margin-top:46px; border-radius:6px;";
+    closeBtn.addEventListener("click", function () {
+      modal.style.display = "none";
+      modalImg.src = "";
+    });
+    modal.appendChild(closeBtn);
+    modal.appendChild(modalImg);
+    document.body.appendChild(modal);
   }
 
   if (fileInput) {
     fileInput.addEventListener("change", function (e) {
-      const file = e.target.files[0];
-      if (!file) return;
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
 
-      if (progressBox) progressBox.style.display = "block";
-      if (progressBar) progressBar.style.width = "10%";
-      if (progressText) progressText.textContent = "جاري تجهيز الملف...";
-      if (fileNameLabel) fileNameLabel.textContent = file.name;
+      // تنظيف الروابط القديمة من الذاكرة
+      currentUrls.forEach(function (u) {
+        URL.revokeObjectURL(u);
+      });
+      currentUrls = [];
+
       if (placeholderBox) placeholderBox.style.display = "none";
       if (previewImage) previewImage.style.display = "none";
       if (previewPdf) previewPdf.style.display = "none";
-      if (pdfPagesBox) {
-        pdfPagesBox.innerHTML = "";
-        pdfPagesBox.style.display = "none";
+      if (pagesBox) {
+        pagesBox.innerHTML = "";
+        pagesBox.style.display = "block";
       }
+      if (zoomBar) zoomBar.style.display = "flex";
+      if (viewerBody) viewerBody.style.display = "block";
 
-      const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-      const isImg = file.type.startsWith("image/");
+      zoomLevel = 100;
+      const zoomText = document.getElementById("zoomText");
+      if (zoomText) zoomText.textContent = "100%";
 
-      if (isImg) {
-        const reader = new FileReader();
-        reader.onload = function (ev) {
-          previewImage.src = ev.target.result;
-          previewImage.style.display = "block";
-          if (progressBar) progressBar.style.width = "100%";
-          if (progressText) progressText.textContent = "تم عرض الصورة بنجاح";
-          setTimeout(function () {
-            if (progressBox) progressBox.style.display = "none";
-          }, 1200);
-        };
-        reader.readAsDataURL(file);
-        return;
-      }
+      // تصفية الصور حتى 30 صورة كحد أقصى
+      const imageFiles = files
+        .filter(function (f) {
+          return f.type.startsWith("image/");
+        })
+        .slice(0, 30);
 
-      if (isPdf) {
-        if (typeof pdfjsLib === "undefined") {
-          if (progressText) progressText.textContent = "مكتبة PDF.js لم تُحمّل (تحقق من CSP).";
-          if (placeholderBox) placeholderBox.style.display = "block";
-          return;
+      if (imageFiles.length > 0) {
+        if (fileNameLabel) {
+          fileNameLabel.textContent =
+            imageFiles.length === 1
+              ? imageFiles[0].name
+              : "تم تحميل " + imageFiles.length + " صورة (اضغط على أي صورة للتكبير)";
         }
 
-        pdfjsLib.GlobalWorkerOptions.workerSrc =
-          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        // ترتيب الصور حسب الاسم عشان ما تلخبط الصفحات
+        imageFiles.sort(function (a, b) {
+          return a.name.localeCompare(b.name, undefined, { numeric: true });
+        });
 
-        const reader = new FileReader();
-        reader.onload = function (ev) {
-          const typedArray = new Uint8Array(ev.target.result);
-          pdfjsLib.getDocument(typedArray).promise.then(function (pdf) {
-            pdfPagesBox.style.display = "block";
-            viewerBody.style.display = "block";
-            const totalPages = pdf.numPages;
+        imageFiles.forEach(function (file, idx) {
+          const url = URL.createObjectURL(file);
+          currentUrls.push(url);
 
-            let rendered = 0;
-            function renderPage(num) {
-              pdf.getPage(num).then(function (page) {
-                const viewport = page.getViewport({ scale: 1.5 });
-                const canvas = document.createElement("canvas");
-                const ctx = canvas.getContext("2d");
-                canvas.width = viewport.width;
-                canvas.height = viewport.height;
-                canvas.style.width = "100%";
-                canvas.style.height = "auto";
-                canvas.style.borderRadius = "8px";
-                canvas.style.marginBottom = "10px";
-                canvas.style.background = "#fff";
-                canvas.style.boxShadow = "0 2px 6px rgba(0,0,0,0.1)";
+          const wrap = document.createElement("div");
+          wrap.style.marginBottom = "12px";
 
-                pdfPagesBox.appendChild(canvas);
+          const label = document.createElement("div");
+          label.textContent = "صفحة " + (idx + 1) + " من " + imageFiles.length;
+          label.style.cssText =
+            "font-size:0.8rem; color:#475569; font-weight:700; margin-bottom:4px; text-align:right;";
 
-                page.render({ canvasContext: ctx, viewport: viewport }).promise.then(function () {
-                  rendered++;
-                  const pct = Math.round((rendered / totalPages) * 100);
-                  if (progressBar) progressBar.style.width = pct + "%";
-                  if (progressText) {
-                    progressText.textContent = "تم عرض صفحة " + rendered + " من " + totalPages;
-                  }
-                  if (rendered < totalPages) {
-                    renderPage(num + 1);
-                  } else {
-                    setTimeout(function () {
-                      if (progressBox) progressBox.style.display = "none";
-                    }, 1500);
-                  }
-                });
-              });
+          const img = document.createElement("img");
+          img.src = url;
+          img.loading = "lazy";
+          img.alt = "صفحة " + (idx + 1);
+          img.style.cssText =
+            "width:100%; height:auto; display:block; border-radius:8px; box-shadow:0 2px 6px rgba(0,0,0,0.12); cursor:zoom-in;";
+
+          img.addEventListener("click", function () {
+            const modalImg = document.getElementById("modalZoomImg");
+            if (modalImg && modal) {
+              modalImg.src = url;
+              modal.style.display = "block";
             }
-            renderPage(1);
-          }).catch(function () {
-            if (progressText) progressText.textContent = "تعذرت قراءة ملف PDF.";
-            if (placeholderBox) placeholderBox.style.display = "block";
           });
-        };
-        reader.readAsArrayBuffer(file);
+
+          wrap.appendChild(label);
+          wrap.appendChild(img);
+          pagesBox.appendChild(wrap);
+        });
         return;
       }
 
-      if (progressText) progressText.textContent = "الرجاء اختيار ملف PDF أو صورة.";
-      if (placeholderBox) placeholderBox.style.display = "block";
+      if (placeholderBox) {
+        placeholderBox.textContent = "الرجاء اختيار صور (حتى 30 صورة).";
+        placeholderBox.style.display = "block";
+      }
+      if (zoomBar) zoomBar.style.display = "none";
     });
   }
 })();
