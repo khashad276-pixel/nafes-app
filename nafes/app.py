@@ -94,7 +94,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
 
     @app.errorhandler(404)
     def nf(_e):
-    return jsonify({"error": "غير موجود"}), 404 
+        return jsonify({"error": "غير موجود"}), 404 
 
     @app.errorhandler(500)
     def boom(_e):
