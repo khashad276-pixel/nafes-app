@@ -20,7 +20,7 @@
   }
 
   async function loadAll() {
-    await Promise.all([loadExams(), loadPlans()]);
+    await Promise.all([loadExams(), loadPlans(), loadPins()]);
   }
 
   async function loadExams() {
@@ -49,7 +49,7 @@
         const repUrl = `${location.origin}/omr-report/${ex.id}?class_name=${encodeURIComponent(ex.class_name || "")}`;
         div.innerHTML = `
           <div><strong>${ex.title}</strong> ${badge}</div>
-          <div>${ex.grade_name || "-"} | فصل: ${ex.class_name || "الكل"} | ${ex.subject || "-"}</div>
+          <div>${ex.grade_name || "-"} | فصل: ${ex.class_name || "الكل"} | ${ex.subject || "-"} | المعرّف: <code>${ex.id}</code></div>
           <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
             ${!isOk ? `<button class="btn btn-ok btn-sm" data-approve="${ex.id}">اعتماد الآن</button>` : ""}
             <a class="btn btn-sm" style="text-decoration:none;" href="${examUrl}">فتح الاختبار</a>
@@ -127,6 +127,27 @@
     }
   }
 
+  async function loadPins() {
+    const box = document.getElementById("pinsList");
+    if (!box) return;
+    try {
+      const r = await fetch("/api/omr/pins", { credentials: "same-origin" });
+      if (!r.ok) return;
+      const data = await r.json();
+      const list = data.students || [];
+      box.innerHTML = list.length
+        ? list
+            .map(
+              (s) =>
+                `<div class="item"><strong>${s.student_name}</strong> (${s.class_name || "-"}) — الرمز: <strong>${s.pin}</strong></div>`
+            )
+            .join("")
+        : "لا توجد رموز محفوظة بعد.";
+    } catch {
+      box.textContent = "تعذر تحميل الرموز.";
+    }
+  }
+
   document.getElementById("btnCreate").addEventListener("click", async () => {
     const msg = document.getElementById("createMsg");
     const payload = {
@@ -153,6 +174,71 @@
     msg.textContent = "تم حفظ الاختبار بنجاح ✓";
     loadExams();
   });
+
+  const btnGenPins = document.getElementById("btnGenPins");
+  if (btnGenPins) {
+    btnGenPins.addEventListener("click", async () => {
+      const msg = document.getElementById("pinGenMsg");
+      const res = await fetch("/api/omr/pins/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          grade_name: document.getElementById("pinGrade").value.trim(),
+          class_name: document.getElementById("pinClass").value.trim(),
+          names_text: document.getElementById("pinNames").value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        msg.style.color = "#dc2626";
+        msg.textContent = data.error || "تعذر توليد الرموز.";
+        return;
+      }
+      msg.style.color = "#16a34a";
+      msg.textContent = `تم توليد ${(data.created || []).length} رمز بنجاح ✓`;
+      loadPins();
+    });
+  }
+
+  const btnManual = document.getElementById("btnManualScore");
+  if (btnManual) {
+    btnManual.addEventListener("click", async () => {
+      const msg = document.getElementById("manualMsg");
+      const res = await fetch("/api/omr/manual-score", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          exam_id: document.getElementById("manualExamId").value.trim(),
+          pin: document.getElementById("manualPin").value.trim(),
+          score: Number(document.getElementById("manualScore").value),
+          total: Number(document.getElementById("manualTotal").value),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        msg.style.color = "#dc2626";
+        msg.textContent = data.error || "تعذر حفظ الدرجة.";
+        return;
+      }
+      msg.style.color = "#16a34a";
+      msg.textContent = `تم حفظ درجة ${data.student_name}: ${data.score}/${data.total} (${data.percent}%) ✓`;
+    });
+  }
+
+  const btnOpenReport = document.getElementById("btnOpenStudentReport");
+  if (btnOpenReport) {
+    btnOpenReport.addEventListener("click", () => {
+      const examId = document.getElementById("reportExamId").value.trim() || "test1";
+      const pin = (document.getElementById("reportPin").value || "").replace(/\D/g, "");
+      if (pin.length !== 4) {
+        alert("أدخل الرمز السري للطالب (4 أرقام)");
+        return;
+      }
+      window.location.href = `/omr-student-report/${encodeURIComponent(examId)}/${encodeURIComponent(pin)}`;
+    });
+  }
 
   loadAll();
 })();
