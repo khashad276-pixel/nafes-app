@@ -836,6 +836,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         school_id = g.user.get("school_id") or "default"
         con = dbm.connect(app.config["DB_PATH"])
         try:
+            omr_store.init_omr_tables(con)
             _ensure_extended_tables(con)
             demo_exam_id = f"demo-{school_id}"
             con.execute(
@@ -880,6 +881,8 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
                 )
             con.commit()
             return jsonify({"ok": True, "exam_id": demo_exam_id, "students_count": len(demo_students)})
+        except Exception as e:
+            return jsonify({"error": f"خطأ: {e}"}), 500
         finally:
             con.close()
 
@@ -890,6 +893,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         school_id = g.user.get("school_id") or "default"
         con = dbm.connect(app.config["DB_PATH"])
         try:
+            omr_store.init_omr_tables(con)
             _ensure_extended_tables(con)
             demo_exam_id = f"demo-{school_id}"
             con.execute("DELETE FROM omr_submissions WHERE exam_id = ? AND school_id = ?", (demo_exam_id, school_id))
@@ -899,6 +903,8 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
             con.execute("DELETE FROM counselor_letters WHERE school_id = ? AND is_demo = 1", (school_id,))
             con.commit()
             return jsonify({"ok": True, "message": "تم حذف النموذج التجريبي بالكامل."})
+        except Exception as e:
+            return jsonify({"error": f"خطأ: {e}"}), 500
         finally:
             con.close()
 
