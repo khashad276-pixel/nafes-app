@@ -1,4 +1,4 @@
-"""طبقة قاعدة البيانات: SQLite، معرّفات UUID، عزل المدارس، وسجل التغييرات للمزامنة.
+"""طبقة قاعدة البيانات: SQLite / Turso (libSQL HTTP)، معرّفات UUID، عزل المدارس، وسجل التغييرات للمزامنة.
 
 كل جدول قابل للمزامنة يحمل الأعمدة المشتركة:
   id, school_id, version, updated_at, deleted, origin_node
@@ -7,6 +7,8 @@
 import json
 import os
 import sqlite3
+import urllib.error
+import urllib.request
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -120,7 +122,163 @@ def new_id():
     return uuid.uuid4().hex
 
 
+# ============================================================
+# طبقة الاتصال المباشر بـ Turso عبر HTTP API (بدون مكتبات خارجية)
+# ============================================================
+def _turso_http_url(raw_url):
+    u = raw_url.strip().rstrip("/")
+    if u.startswith("libsql://"):
+        u = "https://" + u[len("libsql://"):]
+    return u + "/v2/pipeline"
+
+
+def _encode_arg(v):
+    if v is None:
+        return {"type": "null"}
+    if isinstance(v, bool):
+        return {"type": "integer", "value": "1" if v else "0"}
+    if isinstance(v, int):
+        return {"type": "integer", "value": str(v)}
+    if isinstance(v, float):
+        return {"type": "float", "value": v}
+    if isinstance(v, (bytes, bytearray)):
+        import base64
+        return {"type": "blob", "base64": base64.b64encode(bytes(v)).decode("ascii")}
+    return {"type": "text", "value": str(v)}
+
+
+def _decode_val(cell):
+    t = cell.get("type")
+    if t == "null":
+        return None
+    if t == "integer":
+        return int(cell["value"])
+    if t == "float":
+        return float(cell["value"])
+    if t == "blob":
+        import base64
+        return base64.b64decode(cell.get("base64", ""))
+    return cell.get("value")
+
+
+class _TursoRow(dict):
+    """يحاكي sqlite3.Row: يدعم الوصول بالاسم row['col'] أو بالرقم row[0]."""
+    def __init__(self, cols, vals):
+        super().__init__(zip(cols, vals))
+        self._vals = tuple(vals)
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._vals[key]
+        return super().__getitem__(key)
+
+
+class _TursoCursor:
+    def __init__(self, cols, rows, lastrowid=None, rowcount=-1):
+        self._rows = [_TursoRow(cols, r) for r in rows]
+        self._idx = 0
+        self.lastrowid = lastrowid
+        self.rowcount = rowcount
+
+    def fetchone(self):
+        if self._idx >= len(self._rows):
+            return None
+        r = self._rows[self._idx]
+        self._idx += 1
+        return r
+
+    def fetchall(self):
+        rem = self._rows[self._idx:]
+        self._idx = len(self._rows)
+        return rem
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+
+class TursoConnection:
+    """واجهة متوافقة مع sqlite3.Connection تتصل مباشرةً بـ Turso."""
+    def __init__(self, db_url, auth_token):
+        self.url = _turso_http_url(db_url)
+        self.token = auth_token.strip()
+        self.row_factory = None
+
+    def _pipeline(self, requests_list):
+        payload = json.dumps({"requests": requests_list}).encode("utf-8")
+        req = urllib.request.Request(
+            self.url,
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="ignore")
+            raise sqlite3.OperationalError(f"Turso HTTP {e.code}: {body}") from e
+        except Exception as e:
+            raise sqlite3.OperationalError(f"Turso connection error: {e}") from e
+
+        results = data.get("results", [])
+        for r in results:
+            if r.get("type") == "error":
+                msg = r.get("error", {}).get("message", str(r))
+                raise sqlite3.OperationalError(f"Turso SQL error: {msg}")
+        return results
+
+    def execute(self, sql, params=()):
+        s = sql.strip()
+        if s.upper().startswith("PRAGMA JOURNAL_MODE") or s.upper().startswith("PRAGMA FOREIGN_KEYS"):
+            return _TursoCursor([], [])
+        if s.upper().startswith("BEGIN"):
+            return _TursoCursor([], [])
+        if s.upper() in ("COMMIT", "ROLLBACK"):
+            return _TursoCursor([], [])
+
+        stmt = {"sql": sql}
+        if params:
+            stmt["args"] = [_encode_arg(p) for p in params]
+        res = self._pipeline([
+            {"type": "execute", "stmt": stmt},
+            {"type": "close"},
+        ])
+        exec_res = res[0]["response"]["result"]
+        cols = [c["name"] for c in exec_res.get("cols", [])]
+        raw_rows = exec_res.get("rows", [])
+        rows = [[_decode_val(cell) for cell in row] for row in raw_rows]
+        last_id = exec_res.get("last_insert_rowid")
+        if last_id is not None:
+            last_id = int(last_id)
+        affected = exec_res.get("affected_row_count", -1)
+        return _TursoCursor(cols, rows, lastrowid=last_id, rowcount=affected)
+
+    def executescript(self, script):
+        stmts = [p.strip() for p in script.split(";") if p.strip()]
+        if not stmts:
+            return
+        reqs = [{"type": "execute", "stmt": {"sql": s}} for s in stmts]
+        reqs.append({"type": "close"})
+        self._pipeline(reqs)
+
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+    def close(self):
+        pass
+
+
 def connect(path):
+    turso_url = os.environ.get("TURSO_DATABASE_URL", "").strip()
+    turso_token = os.environ.get("TURSO_AUTH_TOKEN", "").strip()
+    if turso_url and turso_token:
+        return TursoConnection(turso_url, turso_token)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     con = sqlite3.connect(path, timeout=30, isolation_level=None)
     con.row_factory = sqlite3.Row
