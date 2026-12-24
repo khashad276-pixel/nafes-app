@@ -1,17 +1,17 @@
-"""طبقة قاعدة البيانات: SQLite / Turso (libSQL HTTP)، معرّفات UUID، عزل المدارس، وسجل التغييرات للمزامنة.
+"""طبقة قاعدة البيانات: SQLite / Turso (libSQL HTTP Keep-Alive)، معرّفات UUID، عزل المدارس، وسجل التغييرات للمزامنة.
 
 كل جدول قابل للمزامنة يحمل الأعمدة المشتركة:
   id, school_id, version, updated_at, deleted, origin_node
 وكل كتابة تتم عبر Repo تفرض school_id تلقائيًا وتسجل التغيير في sync_log.
 """
+import http.client
 import json
 import os
 import sqlite3
-import urllib.error
-import urllib.request
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 COMMON = ("school_id TEXT, version INTEGER NOT NULL DEFAULT 1, "
           "updated_at TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, origin_node TEXT")
@@ -123,7 +123,7 @@ def new_id():
 
 
 # ============================================================
-# طبقة الاتصال المباشر بـ Turso عبر HTTP API (بدون مكتبات خارجية)
+# طبقة الاتصال السريع بـ Turso عبر HTTP Keep-Alive (بدون مكتبات خارجية)
 # ============================================================
 def _turso_http_url(raw_url):
     u = raw_url.strip().rstrip("/")
@@ -197,31 +197,49 @@ class _TursoCursor:
 
 
 class TursoConnection:
-    """واجهة متوافقة مع sqlite3.Connection تتصل مباشرةً بـ Turso."""
+    """واجهة متوافقة مع sqlite3.Connection تتصل مباشرةً بـ Turso عبر اتصال Keep-Alive سريع."""
     def __init__(self, db_url, auth_token):
         self.url = _turso_http_url(db_url)
+        parsed = urlparse(self.url)
+        self._host = parsed.netloc
+        self._path = parsed.path or "/v2/pipeline"
         self.token = auth_token.strip()
         self.row_factory = None
+        self._conn = None
+
+    def _get_conn(self):
+        if self._conn is None:
+            self._conn = http.client.HTTPSConnection(self._host, timeout=15)
+        return self._conn
 
     def _pipeline(self, requests_list):
         payload = json.dumps({"requests": requests_list}).encode("utf-8")
-        req = urllib.request.Request(
-            self.url,
-            data=payload,
-            headers={
-                "Authorization": f"Bearer {self.token}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", errors="ignore")
-            raise sqlite3.OperationalError(f"Turso HTTP {e.code}: {body}") from e
-        except Exception as e:
-            raise sqlite3.OperationalError(f"Turso connection error: {e}") from e
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Content-Type": "application/json",
+            "Connection": "keep-alive",
+        }
+        last_err = None
+        for _ in range(2):
+            try:
+                conn = self._get_conn()
+                conn.request("POST", self._path, body=payload, headers=headers)
+                resp = conn.getresponse()
+                raw = resp.read().decode("utf-8")
+                if resp.status >= 400:
+                    raise sqlite3.OperationalError(f"Turso HTTP {resp.status}: {raw}")
+                data = json.loads(raw)
+                break
+            except Exception as e:
+                last_err = e
+                try:
+                    if self._conn:
+                        self._conn.close()
+                except Exception:
+                    pass
+                self._conn = None
+        else:
+            raise sqlite3.OperationalError(f"Turso connection error: {last_err}")
 
         results = data.get("results", [])
         for r in results:
@@ -232,9 +250,7 @@ class TursoConnection:
 
     def execute(self, sql, params=()):
         s = sql.strip()
-        if s.upper().startswith("PRAGMA JOURNAL_MODE") or s.upper().startswith("PRAGMA FOREIGN_KEYS"):
-            return _TursoCursor([], [])
-        if s.upper().startswith("BEGIN"):
+        if s.upper().startswith(("PRAGMA JOURNAL_MODE", "PRAGMA FOREIGN_KEYS", "BEGIN")):
             return _TursoCursor([], [])
         if s.upper() in ("COMMIT", "ROLLBACK"):
             return _TursoCursor([], [])
@@ -244,7 +260,6 @@ class TursoConnection:
             stmt["args"] = [_encode_arg(p) for p in params]
         res = self._pipeline([
             {"type": "execute", "stmt": stmt},
-            {"type": "close"},
         ])
         exec_res = res[0]["response"]["result"]
         cols = [c["name"] for c in exec_res.get("cols", [])]
@@ -261,7 +276,6 @@ class TursoConnection:
         if not stmts:
             return
         reqs = [{"type": "execute", "stmt": {"sql": s}} for s in stmts]
-        reqs.append({"type": "close"})
         self._pipeline(reqs)
 
     def commit(self):
@@ -271,7 +285,12 @@ class TursoConnection:
         pass
 
     def close(self):
-        pass
+        if self._conn:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
 
 
 def connect(path):
