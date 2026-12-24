@@ -37,13 +37,52 @@
 
   const submitBtn = document.getElementById("submitBtn");
   if (submitBtn) {
-    submitBtn.addEventListener("click", function () {
+    submitBtn.addEventListener("click", async function () {
       const count = Object.keys(answers).length;
       if (count < total) {
         const ok = confirm("لا يزال هناك " + (total - count) + " أسئلة بدون تظليل. هل تريد التسليم؟");
         if (!ok) return;
       }
-      alert("تم حفظ إجاباتك (" + count + " من " + total + ") بنجاح.");
+
+      const gate = document.getElementById("pinGate");
+      const examId = (gate && gate.getAttribute("data-exam-id")) || "test1";
+      const student = window.NAFES_STUDENT || {};
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "جاري التسليم...";
+
+      try {
+        const res = await fetch("/api/omr-exam/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            exam_id: examId,
+            student_id: student.student_id || "",
+            student_name: student.student_name || "طالب",
+            grade_name: student.grade_name || "",
+            class_name: student.class_name || "",
+            answers: answers,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || "حدث خطأ أثناء تسليم الورقة.");
+          submitBtn.disabled = false;
+          submitBtn.textContent = "تسليم ورقة الإجابة";
+          return;
+        }
+
+        const scoreMsg =
+          typeof data.score !== "undefined" && typeof data.total !== "undefined"
+            ? "\nالدرجة: " + data.score + " من " + data.total
+            : "";
+        alert("تم تسليم ورقة الإجابة وحفظها بنجاح ✓" + scoreMsg);
+        submitBtn.textContent = "تم التسليم ✓";
+      } catch {
+        alert("تعذر الاتصال بالخادم، حاول مرة أخرى.");
+        submitBtn.disabled = false;
+        submitBtn.textContent = "تسليم ورقة الإجابة";
+      }
     });
   }
 
