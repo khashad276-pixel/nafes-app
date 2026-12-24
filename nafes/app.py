@@ -1,6 +1,7 @@
 """مصنع تطبيق منصة نافس الذكية المدرسية."""
 import json
 import os
+import random
 
 from flask import Flask, g, jsonify, redirect, render_template, request, send_from_directory
 
@@ -66,6 +67,20 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
                         "<p>يرجى التواصل مع مسؤول منصة نافس لإعادة التفعيل.</p></body></html>",
                         403,
                     )
+
+        # حماية مسارات الإدارة والتحليل واللصق لتكون تحت سيطرة المنصة (لا تفتح إلا بعد تسجيل الدخول)
+        protected_prefixes = (
+            "/b",
+            "/r",
+            "/p",
+            "/s",
+            "/admin/schools",
+            "/paste-import",
+            "/omr-report/",
+            "/omr-student-report/",
+        )
+        if not g.user and any((request.path or "").startswith(pfx) for pfx in protected_prefixes):
+            return redirect("/")
 
     @app.teardown_appcontext
     def _close(_exc):
@@ -170,6 +185,21 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         "4": "د",
         "5": "أ",
     }
+
+    def _ensure_student_pins_table(con):
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS omr_student_pins (
+                pin TEXT,
+                school_id TEXT,
+                student_name TEXT,
+                grade_name TEXT,
+                class_name TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (pin, school_id)
+            )
+            """
+        )
 
     @app.route("/omr-exam/<exam_id>")
     def view_omr_exam(exam_id):
@@ -414,6 +444,272 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
             )
             con.commit()
             return jsonify({"ok": True})
+        finally:
+            con.close()
+
+    # --- نظام الرمز السري الخاص بكل طالب (PIN من 4 أرقام) ---
+    @app.post("/api/omr/pins/generate")
+    def api_generate_student_pins():
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        data = request.get_json(silent=True) or {}
+        school_id = g.user.get("school_id") or "default"
+        grade_name = (data.get("grade_name") or "").strip()
+        class_name = (data.get("class_name") or "").strip()
+        raw_names = (data.get("names_text") or "").strip()
+        names = [line.strip() for line in raw_names.splitlines() if line.strip()]
+        if not names:
+            return jsonify({"error": "ألصق أسماء الطلاب أولاً (اسم في كل سطر)"}), 400
+
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_student_pins_table(con)
+            existing = {
+                r["pin"]
+                for r in con.execute(
+                    "SELECT pin FROM omr_student_pins WHERE school_id = ?",
+                    (school_id,),
+                ).fetchall()
+            }
+            created = []
+            for name in names:
+                pin = None
+                for _ in range(50):
+                    cand = f"{random.randint(1000, 9999)}"
+                    if cand not in existing:
+                        pin = cand
+                        existing.add(cand)
+                        break
+                if not pin:
+                    continue
+                con.execute(
+                    """
+                    INSERT INTO omr_student_pins (pin, school_id, student_name, grade_name, class_name)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (pin, school_id, name, grade_name, class_name),
+                )
+                created.append({"pin": pin, "student_name": name, "grade_name": grade_name, "class_name": class_name})
+            con.commit()
+            return jsonify({"ok": True, "created": created})
+        finally:
+            con.close()
+
+    @app.get("/api/omr/pins")
+    def api_list_student_pins():
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        school_id = g.user.get("school_id") or "default"
+        class_name = (request.args.get("class_name") or "").strip()
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_student_pins_table(con)
+            if class_name:
+                rows = con.execute(
+                    """
+                    SELECT pin, student_name, grade_name, class_name
+                    FROM omr_student_pins
+                    WHERE school_id = ? AND class_name = ?
+                    ORDER BY student_name ASC
+                    """,
+                    (school_id, class_name),
+                ).fetchall()
+            else:
+                rows = con.execute(
+                    """
+                    SELECT pin, student_name, grade_name, class_name
+                    FROM omr_student_pins
+                    WHERE school_id = ?
+                    ORDER BY class_name ASC, student_name ASC
+                    """,
+                    (school_id,),
+                ).fetchall()
+            return jsonify({"students": [dict(r) for r in rows]})
+        finally:
+            con.close()
+
+    @app.post("/api/omr/verify-pin")
+    def api_verify_student_pin():
+        data = request.get_json(silent=True) or {}
+        pin = "".join(ch for ch in str(data.get("pin") or "") if ch.isdigit())
+        exam_id = str(data.get("exam_id") or "test1")
+        school_id = (g.user.get("school_id") if g.user else None) or data.get("school_id") or "default"
+        if len(pin) != 4:
+            return jsonify({"error": "الرمز السري يتكون من 4 أرقام"}), 400
+
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_student_pins_table(con)
+            student = con.execute(
+                """
+                SELECT pin, student_name, grade_name, class_name
+                FROM omr_student_pins
+                WHERE pin = ? AND school_id = ?
+                """,
+                (pin, school_id),
+            ).fetchone()
+            if not student:
+                return jsonify({"error": "الرمز السري غير صحيح"}), 404
+
+            done = con.execute(
+                """
+                SELECT 1 FROM omr_submissions
+                WHERE exam_id = ? AND school_id = ? AND student_id = ?
+                LIMIT 1
+                """,
+                (exam_id, school_id, f"pin:{pin}"),
+            ).fetchone()
+            if done:
+                return jsonify({"error": "تم تسليم هذا الاختبار مسبقاً بهذا الرمز"}), 403
+
+            return jsonify({
+                "ok": True,
+                "student_id": f"pin:{pin}",
+                "student_name": student["student_name"],
+                "grade_name": student["grade_name"],
+                "class_name": student["class_name"],
+            })
+        finally:
+            con.close()
+
+    # --- التصحيح اليدوي / تعديل درجة المعلم مع الربط المباشر بالرمز السري والتحليل ---
+    @app.post("/api/omr/manual-score")
+    def api_omr_manual_score():
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        data = request.get_json(silent=True) or {}
+        school_id = g.user.get("school_id") or "default"
+        exam_id = str(data.get("exam_id") or "").strip()
+        pin = "".join(ch for ch in str(data.get("pin") or "") if ch.isdigit())
+        score = int(data.get("score") or 0)
+        total = int(data.get("total") or 5)
+        if not exam_id or total <= 0:
+            return jsonify({"error": "بيانات الاختبار غير مكتملة"}), 400
+        if len(pin) != 4:
+            return jsonify({"error": "أدخل الرمز السري للطالب (4 أرقام)"}), 400
+
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_student_pins_table(con)
+            student = con.execute(
+                "SELECT student_name, grade_name, class_name FROM omr_student_pins WHERE pin = ? AND school_id = ?",
+                (pin, school_id),
+            ).fetchone()
+            if not student:
+                return jsonify({"error": "الرمز السري غير مسجل في كشف المدرسة"}), 404
+
+            percent = round((score / total) * 100, 1)
+            student_id = f"pin:{pin}"
+            existing = con.execute(
+                "SELECT id FROM omr_submissions WHERE exam_id = ? AND school_id = ? AND student_id = ?",
+                (exam_id, school_id, student_id),
+            ).fetchone()
+
+            if existing:
+                con.execute(
+                    """
+                    UPDATE omr_submissions
+                    SET score = ?, total = ?, percent = ?
+                    WHERE id = ?
+                    """,
+                    (score, total, percent, existing["id"]),
+                )
+            else:
+                con.execute(
+                    """
+                    INSERT INTO omr_submissions
+                    (exam_id, school_id, grade_name, class_name, student_id, student_name, score, total, percent, skill_results_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')
+                    """,
+                    (
+                        exam_id,
+                        school_id,
+                        student["grade_name"],
+                        student["class_name"],
+                        student_id,
+                        student["student_name"],
+                        score,
+                        total,
+                        percent,
+                    ),
+                )
+            con.commit()
+            return jsonify({
+                "ok": True,
+                "student_name": student["student_name"],
+                "class_name": student["class_name"],
+                "score": score,
+                "total": total,
+                "percent": percent,
+            })
+        finally:
+            con.close()
+
+    # --- التحليل الفردي للطالب (مربوط بالرمز السري PIN) ---
+    @app.get("/omr-student-report/<exam_id>/<pin>")
+    def view_omr_student_report(exam_id, pin):
+        return render_template("omr_student_report.html", exam_id=exam_id, pin=pin)
+
+    @app.get("/api/omr/student-report/<exam_id>/<pin>")
+    def api_omr_student_report(exam_id, pin):
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        school_id = g.user.get("school_id") or "default"
+        pin_clean = "".join(ch for ch in str(pin or "") if ch.isdigit())
+        student_id = f"pin:{pin_clean}"
+
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            exam = con.execute(
+                "SELECT title, subject, grade_name, class_name FROM omr_exams WHERE id = ? AND school_id = ?",
+                (exam_id, school_id),
+            ).fetchone()
+            sub = con.execute(
+                """
+                SELECT student_name, grade_name, class_name, score, total, percent, skill_results_json
+                FROM omr_submissions
+                WHERE exam_id = ? AND school_id = ? AND student_id = ?
+                LIMIT 1
+                """,
+                (exam_id, school_id, student_id),
+            ).fetchone()
+            if not sub:
+                return jsonify({"error": "لا توجد نتيجة مسجلة لهذا الطالب في هذا الاختبار"}), 404
+
+            sr = json.loads(sub["skill_results_json"] or "{}")
+            skills = [
+                {
+                    "name": sname,
+                    "correct": int(st.get("correct", 0)),
+                    "total": int(st.get("total", 0)),
+                    "percent": round((int(st.get("correct", 0)) / int(st.get("total", 1))) * 100, 1)
+                    if int(st.get("total", 0)) > 0 else 0.0,
+                }
+                for sname, st in sr.items()
+            ]
+            plan = con.execute(
+                """
+                SELECT plan_type, plan_text, status
+                FROM omr_plans
+                WHERE exam_id = ? AND school_id = ? AND student_id = ?
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                (exam_id, school_id, student_id),
+            ).fetchone()
+
+            return jsonify({
+                "exam_title": exam["title"] if exam else "اختبار نافس",
+                "subject": exam["subject"] if exam else "",
+                "student_name": sub["student_name"],
+                "grade_name": sub["grade_name"] or (exam["grade_name"] if exam else ""),
+                "class_name": sub["class_name"] or (exam["class_name"] if exam else ""),
+                "pin": pin_clean,
+                "score": sub["score"],
+                "total": sub["total"],
+                "percent": sub["percent"],
+                "skills": skills,
+                "plan": dict(plan) if plan else None,
+            })
         finally:
             con.close()
 
