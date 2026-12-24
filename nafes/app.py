@@ -1,7 +1,8 @@
-"""مصنع تطبيق منصة نافس الذكية المدرسية."""
+"""مصنع تطبيق منصة نافس الذكية المدرسية - حقوق: أحمد علي موسى مكتلي."""
 import json
 import os
 import random
+import secrets
 
 from flask import Flask, g, jsonify, redirect, render_template, request, send_from_directory
 
@@ -9,6 +10,7 @@ from . import auth, db as dbm, omr_store
 from .security import Keys
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+COPYRIGHT_NAME = "أحمد علي موسى مكتلي"
 
 
 def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
@@ -18,6 +20,8 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     app.config.update(
         DATA_DIR=data_dir,
         DB_PATH=db_path or os.path.join(data_dir, "nafes.db"),
+        TURSO_DATABASE_URL=os.environ.get("TURSO_DATABASE_URL", "").strip(),
+        TURSO_AUTH_TOKEN=os.environ.get("TURSO_AUTH_TOKEN", "").strip(),
         NODE_ROLE=node_role,
         TESTING=testing,
         IMPORT_BACKGROUND=(not testing) and os.environ.get("NAFES_IMPORT_SYNC", "0") != "1",
@@ -26,22 +30,120 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("NAFES_SECURE_COOKIE", "0") == "1",
         JSON_AS_ASCII=False,
+        COPYRIGHT_NAME=COPYRIGHT_NAME,
     )
     app.keys = Keys(data_dir)
     app.secret_key = app.keys.secret
     c = dbm.connect(app.config["DB_PATH"])
     dbm.init_db(c, seed_matrix=(node_role == "central"))
     omr_store.init_omr_tables(c)
+    _ensure_extended_tables(c)
     c.close()
+
     if not testing and os.environ.get("NAFES_AUTO_BACKUP", "1") != "0":
         from .services import backup as _bk
         _bk.start_scheduler(data_dir, app.config["DB_PATH"], every_hours=int(os.environ.get("NAFES_BACKUP_HOURS", "24")))
+
+    @app.context_processor
+    def _inject_globals():
+        return {"copyright_name": COPYRIGHT_NAME}
+
+    def _ensure_extended_tables(con):
+        # جدول رموز الدعوة لمرة واحدة (للمعلم، الموجه، المدير)
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS school_invite_tokens (
+                token TEXT PRIMARY KEY,
+                school_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                subject TEXT DEFAULT '',
+                created_by TEXT DEFAULT '',
+                used INTEGER DEFAULT 0,
+                used_by TEXT DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                used_at TIMESTAMP
+            )
+            """
+        )
+        # جدول طلبات "نسيت بياناتي"
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS password_reset_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                school_name TEXT DEFAULT '',
+                username_or_email TEXT NOT NULL,
+                phone TEXT DEFAULT '',
+                note TEXT DEFAULT '',
+                status TEXT DEFAULT 'pending',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        # جدول ربط الاختبار بالمعلم/المادة/حالة الإرسال للموجه/النموذج التجريبي
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS omr_exam_meta (
+                exam_id TEXT PRIMARY KEY,
+                school_id TEXT NOT NULL,
+                teacher_id TEXT DEFAULT '',
+                subject TEXT DEFAULT '',
+                sent_to_counselor INTEGER DEFAULT 0,
+                sent_at TIMESTAMP,
+                is_demo INTEGER DEFAULT 0,
+                attempt_no INTEGER DEFAULT 1
+            )
+            """
+        )
+        # جدول رموز الطلاب السرية (PIN من 4 أرقام)
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS omr_student_pins (
+                pin TEXT,
+                school_id TEXT,
+                student_name TEXT,
+                grade_name TEXT,
+                class_name TEXT,
+                is_demo INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (pin, school_id)
+            )
+            """
+        )
+        # جدول خطابات أولياء الأمور (المهارات الضعيفة + خطابات الشكر)
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS counselor_letters (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                school_id TEXT NOT NULL,
+                exam_id TEXT DEFAULT '',
+                pin TEXT DEFAULT '',
+                student_name TEXT NOT NULL,
+                grade_name TEXT DEFAULT '',
+                class_name TEXT DEFAULT '',
+                subject TEXT DEFAULT '',
+                letter_type TEXT NOT NULL,
+                body_text TEXT NOT NULL,
+                created_by TEXT DEFAULT '',
+                is_demo INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        con.commit()
+
+    def _is_manager_role(role: str) -> bool:
+        return role in ("naafes_admin", "school_admin", "coordinator", "nafes_lead", "admin")
+
+    def _is_principal_readonly(role: str) -> bool:
+        return role == "principal"
+
+    def _is_counselor_role(role: str) -> bool:
+        return role in ("counselor", "student_counselor")
 
     @app.before_request
     def _load():
         g.user = None
         auth.load_user()
-        # التحقق من مفتاح تفعيل الخدمة للمدرسة (يُستثنى مسؤول المنصة ومسارات النظام الأساسية)
         if g.user and g.user.get("role") != "naafes_admin":
             school_id = g.user.get("school_id")
             path = request.path or ""
@@ -50,6 +152,8 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
                 or path.startswith("/api/health")
                 or path.startswith("/api/auth/")
                 or path.startswith("/api/admin/schools")
+                or path.startswith("/api/invites/accept")
+                or path.startswith("/api/forgot-credentials")
             )
             if school_id and not exempt:
                 con = g.get("con")
@@ -64,16 +168,18 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
                         "<title>الخدمة موقوفة</title></head>"
                         "<body style='font-family:sans-serif;text-align:center;padding:60px;'>"
                         "<h2>الخدمة موقوفة مؤقتاً لهذه المدرسة</h2>"
-                        "<p>يرجى التواصل مع مسؤول منصة نافس لإعادة التفعيل.</p></body></html>",
+                        "<p>يرجى التواصل مع مسؤول منصة نافس لإعادة التفعيل.</p>"
+                        f"<p style='margin-top:24px;color:#64748b;font-size:13px;'>حقوق: {COPYRIGHT_NAME}</p></body></html>",
                         403,
                     )
 
-        # حماية مسارات الإدارة والتحليل واللصق لتكون تحت سيطرة المنصة (لا تفتح إلا بعد تسجيل الدخول)
+        # حماية جميع مسارات الإدارة والتحليل واللصق والموجه (لا تفتح إلا بعد تسجيل الدخول)
         protected_prefixes = (
             "/b",
             "/r",
             "/p",
             "/s",
+            "/counselor",
             "/admin/schools",
             "/paste-import",
             "/omr-report/",
@@ -93,8 +199,10 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "same-origin"
-        resp.headers["Content-Security-Policy"] = ("default-src 'self'; img-src 'self' data: blob:; "
-                                                   "style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'")
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data: blob:; "
+            "style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'"
+        )
         return resp
 
     from .routes import core
@@ -116,6 +224,10 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     def exam_page(token):
         return render_template("exam.html", token=token)
 
+    @app.get("/invite/<token>")
+    def invite_page(token):
+        return render_template("index.html", invite_token=token)
+
     @app.get("/logos/<name>")
     def logos(name):
         return send_from_directory(os.path.join(data_dir, "logos"), name)
@@ -129,7 +241,117 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
 
     @app.get("/api/health")
     def health():
-        return jsonify({"ok": True, "node_role": app.config["NODE_ROLE"]})
+        turso_ready = bool(app.config["TURSO_DATABASE_URL"] and app.config["TURSO_AUTH_TOKEN"])
+        return jsonify({
+            "ok": True,
+            "node_role": app.config["NODE_ROLE"],
+            "turso_configured": turso_ready,
+            "copyright": COPYRIGHT_NAME,
+        })
+
+    # --- مسارات نسيت بياناتي ---
+    @app.post("/api/forgot-credentials")
+    def api_forgot_credentials():
+        data = request.get_json(silent=True) or {}
+        username_or_email = (data.get("username_or_email") or "").strip()
+        if not username_or_email:
+            return jsonify({"error": "اكتب اسم المستخدم أو البريد الإلكتروني"}), 400
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_extended_tables(con)
+            con.execute(
+                """
+                INSERT INTO password_reset_requests (school_name, username_or_email, phone, note)
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    (data.get("school_name") or "").strip(),
+                    username_or_email,
+                    (data.get("phone") or "").strip(),
+                    (data.get("note") or "").strip(),
+                ),
+            )
+            con.commit()
+            return jsonify({"ok": True, "message": "تم استلام طلبك بنجاح وسيتم التواصل معك من مسؤول المنصة أو المدرسة."})
+        finally:
+            con.close()
+
+    # --- مسارات روابط الدعوة برمز لمرة واحدة (للمعلم، الموجه، المدير) ---
+    @app.post("/api/invites/create")
+    def api_create_invite():
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        if not _is_manager_role(str(g.user.get("role") or "")):
+            return jsonify({"error": "توليد روابط الدعوة متاح لمسؤول نافس والمنسق فقط"}), 403
+        data = request.get_json(silent=True) or {}
+        target_role = (data.get("role") or "teacher").strip()
+        if target_role not in ("teacher", "counselor", "principal", "coordinator"):
+            return jsonify({"error": "نوع الدور غير صحيح"}), 400
+        subject = (data.get("subject") or "").strip()
+        school_id = g.user.get("school_id") or data.get("school_id") or "default"
+        token = secrets.token_urlsafe(8)
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_extended_tables(con)
+            con.execute(
+                """
+                INSERT INTO school_invite_tokens (token, school_id, role, subject, created_by)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (token, school_id, target_role, subject, str(g.user.get("id") or "")),
+            )
+            con.commit()
+            invite_url = f"/invite/{token}"
+            return jsonify({
+                "ok": True,
+                "token": token,
+                "role": target_role,
+                "subject": subject,
+                "school_id": school_id,
+                "invite_url": invite_url,
+            })
+        finally:
+            con.close()
+
+    @app.get("/api/invites")
+    def api_list_invites():
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        if not _is_manager_role(str(g.user.get("role") or "")):
+            return jsonify({"error": "غير مصرح"}), 403
+        school_id = g.user.get("school_id") or "default"
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_extended_tables(con)
+            rows = con.execute(
+                """
+                SELECT token, role, subject, used, used_by, created_at
+                FROM school_invite_tokens
+                WHERE school_id = ?
+                ORDER BY created_at DESC LIMIT 100
+                """,
+                (school_id,),
+            ).fetchall()
+            return jsonify({"invites": [dict(r) for r in rows]})
+        finally:
+            con.close()
+
+    @app.get("/api/invites/<token>/check")
+    def api_check_invite(token):
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_extended_tables(con)
+            row = con.execute(
+                "SELECT token, school_id, role, subject, used FROM school_invite_tokens WHERE token = ?",
+                (token.strip(),),
+            ).fetchone()
+            if not row:
+                return jsonify({"error": "رمز الدعوة غير صحيح"}), 404
+            if int(row["used"] or 0) == 1:
+                return jsonify({"error": "تم استخدام رمز الدعوة هذا مسبقاً"}), 403
+            return jsonify({"ok": True, **dict(row)})
+        finally:
+            con.close()
 
     @app.get("/admin/schools")
     def admin_schools_page():
@@ -186,21 +408,6 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         "5": "أ",
     }
 
-    def _ensure_student_pins_table(con):
-        con.execute(
-            """
-            CREATE TABLE IF NOT EXISTS omr_student_pins (
-                pin TEXT,
-                school_id TEXT,
-                student_name TEXT,
-                grade_name TEXT,
-                class_name TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (pin, school_id)
-            )
-            """
-        )
-
     @app.route("/omr-exam/<exam_id>")
     def view_omr_exam(exam_id):
         return render_template(
@@ -215,24 +422,60 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     def api_create_omr_exam():
         if not g.user:
             return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        if _is_principal_readonly(str(g.user.get("role") or "")):
+            return jsonify({"error": "حساب مدير المدرسة للاطلاع والطباعة فقط"}), 403
         data = request.get_json(silent=True) or {}
         school_id = g.user.get("school_id") or data.get("school_id") or "default"
+        teacher_id = str(g.user.get("id") or "user")
+        subject = (data.get("subject") or g.user.get("subject") or "").strip()
         con = dbm.connect(app.config["DB_PATH"])
         try:
+            _ensure_extended_tables(con)
             res = omr_store.create_omr_exam(
                 con,
                 school_id=school_id,
                 title=data.get("title") or "اختبار نافس",
-                subject=data.get("subject") or "",
+                subject=subject,
                 grade_name=data.get("grade_name") or "",
                 class_name=data.get("class_name") or "",
-                creator_id=str(g.user.get("id") or "user"),
+                creator_id=teacher_id,
                 creator_role=str(g.user.get("role") or "teacher"),
                 images=data.get("images") or [],
                 answer_key=data.get("answer_key") or DEMO_ANSWER_KEY,
                 skills_map=data.get("skills_map") or {},
             )
+            con.execute(
+                """
+                INSERT OR REPLACE INTO omr_exam_meta (exam_id, school_id, teacher_id, subject, is_demo, attempt_no)
+                VALUES (?, ?, ?, ?, 0, ?)
+                """,
+                (res["id"], school_id, teacher_id, subject, int(data.get("attempt_no") or 1)),
+            )
+            con.commit()
             return jsonify({"ok": True, **res})
+        finally:
+            con.close()
+
+    @app.post("/api/omr/exams/<exam_id>/send-to-counselor")
+    def api_send_exam_to_counselor(exam_id):
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        if _is_principal_readonly(str(g.user.get("role") or "")):
+            return jsonify({"error": "حساب مدير المدرسة للاطلاع والطباعة فقط"}), 403
+        school_id = g.user.get("school_id") or "default"
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_extended_tables(con)
+            con.execute(
+                """
+                INSERT INTO omr_exam_meta (exam_id, school_id, teacher_id, sent_to_counselor, sent_at)
+                VALUES (?, ?, ?, 1, CURRENT_TIMESTAMP)
+                ON CONFLICT(exam_id) DO UPDATE SET sent_to_counselor = 1, sent_at = CURRENT_TIMESTAMP
+                """,
+                (exam_id, school_id, str(g.user.get("id") or "")),
+            )
+            con.commit()
+            return jsonify({"ok": True, "exam_id": exam_id, "sent_to_counselor": True})
         finally:
             con.close()
 
@@ -240,6 +483,8 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     def api_approve_omr_exam(exam_id):
         if not g.user:
             return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        if _is_principal_readonly(str(g.user.get("role") or "")):
+            return jsonify({"error": "حساب مدير المدرسة للاطلاع والطباعة فقط"}), 403
         school_id = g.user.get("school_id") or "default"
         con = dbm.connect(app.config["DB_PATH"])
         try:
@@ -286,7 +531,6 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         finally:
             con.close()
 
-        # وضع التجربة السريعة عند عدم وجود الاختبار في القاعدة بعد
         score = 0
         total = len(DEMO_ANSWER_KEY)
         for q_num, correct_opt in DEMO_ANSWER_KEY.items():
@@ -305,6 +549,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
             class_name=class_name,
             grade_name=grade_name,
             subject=subject,
+            copyright_name=COPYRIGHT_NAME,
         )
 
     @app.get("/api/omr/class-report/<exam_id>")
@@ -326,6 +571,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
                     "subject": "",
                     "skills": [],
                     "students": [],
+                    "copyright": COPYRIGHT_NAME,
                 })
 
             if class_name:
@@ -379,6 +625,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
                 "subject": exam["subject"],
                 "skills": skills,
                 "students": students,
+                "copyright": COPYRIGHT_NAME,
             })
         finally:
             con.close()
@@ -386,19 +633,44 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     # --- شاشة إدارة الاختبارات والاعتماد والخطط ---
     @app.get("/b")
     def short_builder():
-        return render_template("omr_builder.html")
+        return render_template("omr_builder.html", copyright_name=COPYRIGHT_NAME)
 
     @app.get("/api/omr/exams")
     def api_list_omr_exams():
         if not g.user:
             return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
         school_id = g.user.get("school_id") or "default"
+        role = str(g.user.get("role") or "teacher")
+        user_id = str(g.user.get("id") or "")
         con = dbm.connect(app.config["DB_PATH"])
         try:
-            rows = con.execute(
-                "SELECT * FROM omr_exams WHERE school_id = ? ORDER BY created_at DESC",
-                (school_id,),
-            ).fetchall()
+            _ensure_extended_tables(con)
+            if _is_manager_role(role) or _is_principal_readonly(role) or _is_counselor_role(role):
+                rows = con.execute(
+                    """
+                    SELECT e.*, COALESCE(m.sent_to_counselor, 0) AS sent_to_counselor,
+                           COALESCE(m.is_demo, 0) AS is_demo, COALESCE(m.teacher_id, '') AS owner_id
+                    FROM omr_exams e
+                    LEFT JOIN omr_exam_meta m ON m.exam_id = e.id
+                    WHERE e.school_id = ?
+                    ORDER BY e.created_at DESC
+                    """,
+                    (school_id,),
+                ).fetchall()
+            else:
+                # عزل تام للمعلم: لا يرى إلا اختباراته ومكتبته الخاصة فقط
+                rows = con.execute(
+                    """
+                    SELECT e.*, COALESCE(m.sent_to_counselor, 0) AS sent_to_counselor,
+                           COALESCE(m.is_demo, 0) AS is_demo, COALESCE(m.teacher_id, '') AS owner_id
+                    FROM omr_exams e
+                    LEFT JOIN omr_exam_meta m ON m.exam_id = e.id
+                    WHERE e.school_id = ? AND (m.teacher_id = ? OR e.creator_id = ?)
+                    ORDER BY e.created_at DESC
+                    """,
+                    (school_id, user_id, user_id),
+                ).fetchall()
+
             exams = []
             for r in rows:
                 chain = json.loads(r["approval_chain_json"] or "[]")
@@ -410,9 +682,11 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
                     "grade_name": r["grade_name"],
                     "class_name": r["class_name"],
                     "status": r["status"],
+                    "sent_to_counselor": bool(r["sent_to_counselor"]),
+                    "is_demo": bool(r["is_demo"]),
                     "next_role": chain[step] if step < len(chain) else None,
                 })
-            return jsonify({"exams": exams})
+            return jsonify({"exams": exams, "copyright": COPYRIGHT_NAME})
         finally:
             con.close()
 
@@ -427,7 +701,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
                 "SELECT * FROM omr_plans WHERE school_id = ? ORDER BY created_at DESC LIMIT 100",
                 (school_id,),
             ).fetchall()
-            return jsonify({"plans": [dict(r) for r in rows]})
+            return jsonify({"plans": [dict(r) for r in rows], "copyright": COPYRIGHT_NAME})
         finally:
             con.close()
 
@@ -435,6 +709,8 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     def api_approve_omr_plan(plan_id):
         if not g.user:
             return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        if _is_principal_readonly(str(g.user.get("role") or "")):
+            return jsonify({"error": "حساب مدير المدرسة للاطلاع والطباعة فقط"}), 403
         school_id = g.user.get("school_id") or "default"
         con = dbm.connect(app.config["DB_PATH"])
         try:
@@ -447,11 +723,180 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         finally:
             con.close()
 
+    # --- مسارات الموجه الطلابي (حصر الضعيف + خطاب ولي الأمر + خطاب الشكر للطلاب المتميزين وأسرهم) ---
+    @app.get("/counselor")
+    def counselor_page():
+        return render_template("omr_builder.html", mode="counselor", copyright_name=COPYRIGHT_NAME)
+
+    @app.get("/api/counselor/overview")
+    def api_counselor_overview():
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        role = str(g.user.get("role") or "")
+        if not (_is_counselor_role(role) or _is_manager_role(role) or _is_principal_readonly(role)):
+            return jsonify({"error": "غير مصرح"}), 403
+        school_id = g.user.get("school_id") or "default"
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_extended_tables(con)
+            weak_rows = con.execute(
+                """
+                SELECT s.exam_id, e.title, e.subject, s.student_id, s.student_name,
+                       s.grade_name, s.class_name, s.score, s.total, s.percent
+                FROM omr_submissions s
+                LEFT JOIN omr_exams e ON e.id = s.exam_id
+                WHERE s.school_id = ? AND s.percent < 60
+                ORDER BY s.percent ASC
+                LIMIT 200
+                """,
+                (school_id,),
+            ).fetchall()
+            top_rows = con.execute(
+                """
+                SELECT s.exam_id, e.title, e.subject, s.student_id, s.student_name,
+                       s.grade_name, s.class_name, s.score, s.total, s.percent
+                FROM omr_submissions s
+                LEFT JOIN omr_exams e ON e.id = s.exam_id
+                WHERE s.school_id = ? AND s.percent >= 85
+                ORDER BY s.percent DESC
+                LIMIT 200
+                """,
+                (school_id,),
+            ).fetchall()
+            return jsonify({
+                "weak_students": [dict(r) for r in weak_rows],
+                "top_students": [dict(r) for r in top_rows],
+                "copyright": COPYRIGHT_NAME,
+            })
+        finally:
+            con.close()
+
+    @app.post("/api/counselor/letters")
+    def api_create_counselor_letter():
+        if not g.user:
+            return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        role = str(g.user.get("role") or "")
+        if _is_principal_readonly(role):
+            return jsonify({"error": "حساب مدير المدرسة للاطلاع والطباعة فقط"}), 403
+        if not (_is_counselor_role(role) or _is_manager_role(role)):
+            return jsonify({"error": "غير مصرح"}), 403
+        data = request.get_json(silent=True) or {}
+        school_id = g.user.get("school_id") or "default"
+        letter_type = (data.get("letter_type") or "weak_skills").strip()
+        if letter_type not in ("weak_skills", "appreciation"):
+            return jsonify({"error": "نوع الخطاب غير صحيح"}), 400
+        student_name = (data.get("student_name") or "").strip()
+        body_text = (data.get("body_text") or "").strip()
+        if not student_name or not body_text:
+            return jsonify({"error": "اسم الطالب ونص الخطاب مطلوبان"}), 400
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_extended_tables(con)
+            cur = con.execute(
+                """
+                INSERT INTO counselor_letters
+                (school_id, exam_id, pin, student_name, grade_name, class_name, subject, letter_type, body_text, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    school_id,
+                    (data.get("exam_id") or "").strip(),
+                    (data.get("pin") or "").strip(),
+                    student_name,
+                    (data.get("grade_name") or "").strip(),
+                    (data.get("class_name") or "").strip(),
+                    (data.get("subject") or "").strip(),
+                    letter_type,
+                    body_text,
+                    str(g.user.get("id") or ""),
+                ),
+            )
+            con.commit()
+            return jsonify({"ok": True, "id": cur.lastrowid, "copyright": COPYRIGHT_NAME})
+        finally:
+            con.close()
+
+    # --- النموذج التجريبي القابل للحذف للتأكد من عمل المنصة ---
+    @app.post("/api/demo/seed")
+    def api_demo_seed():
+        if not g.user or not _is_manager_role(str(g.user.get("role") or "")):
+            return jsonify({"error": "غير مصرح"}), 403
+        school_id = g.user.get("school_id") or "default"
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_extended_tables(con)
+            demo_exam_id = f"demo-{school_id}"
+            con.execute(
+                """
+                INSERT OR REPLACE INTO omr_exams
+                (id, school_id, title, subject, grade_name, class_name, creator_id, status, answer_key_json, skills_map_json, approval_chain_json, current_step)
+                VALUES (?, ?, 'اختبار تجريبي (قابل للحذف)', 'الرياضيات', 'السادس', 'أ', ?, 'approved', ?, '{}', '[]', 0)
+                """,
+                (demo_exam_id, school_id, str(g.user.get("id") or "admin"), json.dumps(DEMO_ANSWER_KEY, ensure_ascii=False)),
+            )
+            con.execute(
+                """
+                INSERT OR REPLACE INTO omr_exam_meta (exam_id, school_id, teacher_id, subject, sent_to_counselor, is_demo)
+                VALUES (?, ?, ?, 'الرياضيات', 1, 1)
+                """,
+                (demo_exam_id, school_id, str(g.user.get("id") or "admin")),
+            )
+            demo_students = [
+                ("9901", "طالب تجريبي متفوق", 5, 5, 100.0),
+                ("9902", "طالب تجريبي متوسط", 3, 5, 60.0),
+                ("9903", "طالب تجريبي يحتاج دعم", 1, 5, 20.0),
+            ]
+            for pin, name, sc, tot, pct in demo_students:
+                con.execute(
+                    """
+                    INSERT OR REPLACE INTO omr_student_pins (pin, school_id, student_name, grade_name, class_name, is_demo)
+                    VALUES (?, ?, ?, 'السادس', 'أ', 1)
+                    """,
+                    (pin, school_id, name),
+                )
+                con.execute(
+                    "DELETE FROM omr_submissions WHERE exam_id = ? AND school_id = ? AND student_id = ?",
+                    (demo_exam_id, school_id, f"pin:{pin}"),
+                )
+                con.execute(
+                    """
+                    INSERT INTO omr_submissions
+                    (exam_id, school_id, grade_name, class_name, student_id, student_name, score, total, percent, skill_results_json)
+                    VALUES (?, ?, 'السادس', 'أ', ?, ?, ?, ?, ?, '{}')
+                    """,
+                    (demo_exam_id, school_id, f"pin:{pin}", name, sc, tot, pct),
+                )
+            con.commit()
+            return jsonify({"ok": True, "exam_id": demo_exam_id, "students_count": len(demo_students)})
+        finally:
+            con.close()
+
+    @app.post("/api/demo/clear")
+    def api_demo_clear():
+        if not g.user or not _is_manager_role(str(g.user.get("role") or "")):
+            return jsonify({"error": "غير مصرح"}), 403
+        school_id = g.user.get("school_id") or "default"
+        con = dbm.connect(app.config["DB_PATH"])
+        try:
+            _ensure_extended_tables(con)
+            demo_exam_id = f"demo-{school_id}"
+            con.execute("DELETE FROM omr_submissions WHERE exam_id = ? AND school_id = ?", (demo_exam_id, school_id))
+            con.execute("DELETE FROM omr_exams WHERE id = ? AND school_id = ?", (demo_exam_id, school_id))
+            con.execute("DELETE FROM omr_exam_meta WHERE exam_id = ? AND school_id = ? AND is_demo = 1", (demo_exam_id, school_id))
+            con.execute("DELETE FROM omr_student_pins WHERE school_id = ? AND is_demo = 1", (school_id,))
+            con.execute("DELETE FROM counselor_letters WHERE school_id = ? AND is_demo = 1", (school_id,))
+            con.commit()
+            return jsonify({"ok": True, "message": "تم حذف النموذج التجريبي بالكامل."})
+        finally:
+            con.close()
+
     # --- نظام الرمز السري الخاص بكل طالب (PIN من 4 أرقام) ---
     @app.post("/api/omr/pins/generate")
     def api_generate_student_pins():
         if not g.user:
             return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        if _is_principal_readonly(str(g.user.get("role") or "")):
+            return jsonify({"error": "حساب مدير المدرسة للاطلاع والطباعة فقط"}), 403
         data = request.get_json(silent=True) or {}
         school_id = g.user.get("school_id") or "default"
         grade_name = (data.get("grade_name") or "").strip()
@@ -463,7 +908,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
 
         con = dbm.connect(app.config["DB_PATH"])
         try:
-            _ensure_student_pins_table(con)
+            _ensure_extended_tables(con)
             existing = {
                 r["pin"]
                 for r in con.execute(
@@ -503,7 +948,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         class_name = (request.args.get("class_name") or "").strip()
         con = dbm.connect(app.config["DB_PATH"])
         try:
-            _ensure_student_pins_table(con)
+            _ensure_extended_tables(con)
             if class_name:
                 rows = con.execute(
                     """
@@ -539,7 +984,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
 
         con = dbm.connect(app.config["DB_PATH"])
         try:
-            _ensure_student_pins_table(con)
+            _ensure_extended_tables(con)
             student = con.execute(
                 """
                 SELECT pin, student_name, grade_name, class_name
@@ -572,11 +1017,13 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         finally:
             con.close()
 
-    # --- التصحيح اليدوي / تعديل درجة المعلم مع الربط المباشر بالرمز السري والتحليل ---
+    # --- التصحيح اليدوي / تعديل درجة المعلم ---
     @app.post("/api/omr/manual-score")
     def api_omr_manual_score():
         if not g.user:
             return jsonify({"error": "يجب تسجيل الدخول أولاً"}), 401
+        if _is_principal_readonly(str(g.user.get("role") or "")):
+            return jsonify({"error": "حساب مدير المدرسة للاطلاع والطباعة فقط"}), 403
         data = request.get_json(silent=True) or {}
         school_id = g.user.get("school_id") or "default"
         exam_id = str(data.get("exam_id") or "").strip()
@@ -590,7 +1037,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
 
         con = dbm.connect(app.config["DB_PATH"])
         try:
-            _ensure_student_pins_table(con)
+            _ensure_extended_tables(con)
             student = con.execute(
                 "SELECT student_name, grade_name, class_name FROM omr_student_pins WHERE pin = ? AND school_id = ?",
                 (pin, school_id),
@@ -648,7 +1095,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     # --- التحليل الفردي للطالب (مربوط بالرمز السري PIN) ---
     @app.get("/omr-student-report/<exam_id>/<pin>")
     def view_omr_student_report(exam_id, pin):
-        return render_template("omr_student_report.html", exam_id=exam_id, pin=pin)
+        return render_template("omr_student_report.html", exam_id=exam_id, pin=pin, copyright_name=COPYRIGHT_NAME)
 
     @app.get("/api/omr/student-report/<exam_id>/<pin>")
     def api_omr_student_report(exam_id, pin):
@@ -666,68 +1113,4 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
             ).fetchone()
             sub = con.execute(
                 """
-                SELECT student_name, grade_name, class_name, score, total, percent, skill_results_json
-                FROM omr_submissions
-                WHERE exam_id = ? AND school_id = ? AND student_id = ?
-                LIMIT 1
-                """,
-                (exam_id, school_id, student_id),
-            ).fetchone()
-            if not sub:
-                return jsonify({"error": "لا توجد نتيجة مسجلة لهذا الطالب في هذا الاختبار"}), 404
-
-            sr = json.loads(sub["skill_results_json"] or "{}")
-            skills = [
-                {
-                    "name": sname,
-                    "correct": int(st.get("correct", 0)),
-                    "total": int(st.get("total", 0)),
-                    "percent": round((int(st.get("correct", 0)) / int(st.get("total", 1))) * 100, 1)
-                    if int(st.get("total", 0)) > 0 else 0.0,
-                }
-                for sname, st in sr.items()
-            ]
-            plan = con.execute(
-                """
-                SELECT plan_type, plan_text, status
-                FROM omr_plans
-                WHERE exam_id = ? AND school_id = ? AND student_id = ?
-                ORDER BY created_at DESC LIMIT 1
-                """,
-                (exam_id, school_id, student_id),
-            ).fetchone()
-
-            return jsonify({
-                "exam_title": exam["title"] if exam else "اختبار نافس",
-                "subject": exam["subject"] if exam else "",
-                "student_name": sub["student_name"],
-                "grade_name": sub["grade_name"] or (exam["grade_name"] if exam else ""),
-                "class_name": sub["class_name"] or (exam["class_name"] if exam else ""),
-                "pin": pin_clean,
-                "score": sub["score"],
-                "total": sub["total"],
-                "percent": sub["percent"],
-                "skills": skills,
-                "plan": dict(plan) if plan else None,
-            })
-        finally:
-            con.close()
-
-    # --- اختصارات الروابط القصيرة ---
-    @app.get("/e")
-    def short_exam():
-        return redirect("/omr-exam/test1")
-
-    @app.get("/r")
-    def short_report():
-        return redirect("/omr-report/test1")
-
-    @app.get("/s")
-    def short_schools():
-        return redirect("/admin/schools")
-
-    @app.get("/p")
-    def short_paste():
-        return redirect("/paste-import")
-
-    return app
+                SELECT student_name, grade_name, class_name, score, total, percent, skill_results
