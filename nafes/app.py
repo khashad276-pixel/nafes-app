@@ -360,9 +360,14 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
         finally:
             con.close()
 
+    @app.get("/s")
     @app.get("/admin/schools")
     def admin_schools_page():
         return render_template("admin_schools.html")
+
+    @app.get("/p")
+    def short_paste_import():
+        return redirect("/paste-import")
 
     # --- مسارات إدارة المدارس ومفتاح تفعيل/تعطيل الخدمة (لمسؤول نافس فقط) ---
     @app.get("/api/admin/schools")
