@@ -144,16 +144,20 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     def _load():
         g.user = None
         auth.load_user()
+        req_path = request.path or ""
+
+        # السماح المباشر بجميع الملفات الثابتة وملف service worker دون أي اعتراض
+        if req_path.startswith("/static/") or req_path == "/sw.js":
+            return
+
         if g.user and g.user.get("role") != "naafes_admin":
             school_id = g.user.get("school_id")
-            path = request.path or ""
             exempt = (
-                path.startswith("/static/")
-                or path.startswith("/api/health")
-                or path.startswith("/api/auth/")
-                or path.startswith("/api/admin/schools")
-                or path.startswith("/api/invites/accept")
-                or path.startswith("/api/forgot-credentials")
+                req_path.startswith("/api/health")
+                or req_path.startswith("/api/auth/")
+                or req_path.startswith("/api/admin/schools")
+                or req_path.startswith("/api/invites/accept")
+                or req_path.startswith("/api/forgot-credentials")
             )
             if school_id and not exempt:
                 con = g.get("con")
@@ -161,7 +165,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
                     con = dbm.connect(app.config["DB_PATH"])
                     g.con = con
                 if not dbm.is_school_service_enabled(con, school_id):
-                    if path.startswith("/api/"):
+                    if req_path.startswith("/api/"):
                         return jsonify({"error": "الخدمة موقوفة مؤقتاً لهذه المدرسة. يرجى التواصل مع إدارة المنصة."}), 403
                     return (
                         "<!doctype html><html lang='ar' dir='rtl'><head><meta charset='utf-8'>"
@@ -178,14 +182,17 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
             "/b",
             "/r",
             "/p",
-            "/s",
             "/counselor",
             "/admin/schools",
             "/paste-import",
             "/omr-report/",
             "/omr-student-report/",
         )
-        if not g.user and any((request.path or "").startswith(pfx) for pfx in protected_prefixes):
+        if not g.user and (
+            req_path == "/s"
+            or req_path.startswith("/s/")
+            or any(req_path.startswith(pfx) for pfx in protected_prefixes)
+        ):
             return redirect("/")
 
     @app.teardown_appcontext
