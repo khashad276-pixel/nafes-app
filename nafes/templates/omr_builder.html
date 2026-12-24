@@ -3,36 +3,42 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>إدارة اختبارات نافس والاعتماد</title>
+  <title>إدارة اختبارات نافس والاعتماد والموجه الطلابي</title>
   <style>
-    :root { --p:#0b4f6c; --ok:#16a34a; --warn:#d97706; --bg:#f1f5f9; --card:#fff; --b:#e2e8f0; }
+    :root { --p:#0b4f6c; --ok:#16a34a; --warn:#d97706; --err:#dc2626; --bg:#f1f5f9; --card:#fff; --b:#e2e8f0; }
     * { box-sizing: border-box; }
     body { font-family: system-ui, Tahoma, sans-serif; background: var(--bg); margin: 0; padding: 14px; color: #0f172a; }
     .top { background: var(--p); color: #fff; padding: 12px 16px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
     .top a { color: #fff; text-decoration: none; background: rgba(255,255,255,.18); padding: 6px 12px; border-radius: 8px; font-size: .88rem; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; max-width: 1100px; margin: 0 auto; }
     .card { background: var(--card); border: 1px solid var(--b); border-radius: 12px; padding: 14px 16px; }
+    .full { grid-column: 1 / -1; }
     h2 { font-size: 1.05rem; margin: 0 0 10px; color: var(--p); border-bottom: 1px solid var(--b); padding-bottom: 6px; }
     label { display: block; font-size: .85rem; font-weight: 600; margin: 8px 0 4px; }
     input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: .9rem; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .btn { border: none; border-radius: 8px; padding: 9px 14px; font-weight: 600; cursor: pointer; color: #fff; background: var(--p); margin-top: 10px; }
     .btn-ok { background: var(--ok); }
+    .btn-warn { background: var(--warn); }
+    .btn-err { background: var(--err); }
     .btn-sm { padding: 5px 10px; font-size: .8rem; margin-top: 4px; }
     .item { border: 1px solid var(--b); border-radius: 8px; padding: 10px; margin-bottom: 8px; background: #f8fafc; font-size: .88rem; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .75rem; font-weight: 700; }
     .b-ok { background: #dcfce7; color: #166534; }
     .b-wait { background: #fef3c7; color: #92400e; }
     .msg { margin-top: 8px; font-size: .88rem; font-weight: 600; }
+    footer { text-align: center; margin-top: 20px; padding: 12px; color: #64748b; font-size: 12.5px; border-top: 1px solid var(--b); }
+    @media print { .no-print { display: none !important; } body { background: #fff; } }
   </style>
 </head>
 <body>
-  <div class="top">
-    <strong>إدارة الاختبارات والاعتماد والخطط</strong>
+  <div class="top no-print">
+    <strong>إدارة الاختبارات والاعتماد والموجه الطلابي</strong>
     <div>
       <a href="/">الرئيسية</a>
       <a href="/e">معاينة اختبار</a>
       <a href="/r">تقرير الفصل</a>
+      <a href="/counselor">الموجه الطلابي</a>
     </div>
   </div>
 
@@ -69,7 +75,7 @@
     </div>
 
     <!-- 3. مسودات الخطط العلاجية والإثرائية -->
-    <div class="card" style="grid-column: 1 / -1;">
+    <div class="card full">
       <h2>3. مسودات الخطط العلاجية والإثرائية (اعتماد المعلم)</h2>
       <div id="plansList">جاري التحميل...</div>
     </div>
@@ -124,7 +130,72 @@
       <input id="reportPin" maxlength="4" inputmode="numeric" placeholder="4821">
       <button class="btn" id="btnOpenStudentReport">فتح التقرير الفردي للطالب</button>
     </div>
+
+    <!-- 7. روابط الدعوة برمز لمرة واحدة (مسؤول نافس والتدريب) -->
+    <div class="card">
+      <h2>7. روابط دعوة المعلمين والموجه والمدير</h2>
+      <label>الدور المطلوب</label>
+      <select id="inviteRole">
+        <option value="teacher">معلم مادة</option>
+        <option value="counselor">الموجه الطلابي</option>
+        <option value="principal">مدير المدرسة (اطلاع وطباعة فقط)</option>
+        <option value="coordinator">منسق / مسؤول نافس</option>
+      </select>
+      <label>المادة (خاصة بالمعلم)</label>
+      <input id="inviteSubject" placeholder="رياضيات / علوم / لغتي">
+      <button class="btn" id="btnGenInvite">توليد رابط دعوة لمرة واحدة</button>
+      <div class="msg" id="inviteMsg"></div>
+    </div>
+
+    <!-- 8. لوحة الموجه الطلابي -->
+    <div class="card full" id="counselorSection">
+      <h2>8. لوحة الموجه الطلابي (حصر الضعيف + خطابات أولياء الأمور والشكر)</h2>
+      <button class="btn btn-sm no-print" id="btnLoadCounselor">تحديث قائمة الطلاب</button>
+      <div class="row" style="margin-top:10px;">
+        <div>
+          <strong>الطلاب الذين يحتاجون دعم (&lt; 60%)</strong>
+          <div id="weakList" style="margin-top:6px;">اضغط تحديث لعرض القائمة.</div>
+        </div>
+        <div>
+          <strong>الطلاب المتميزون (≥ 85%)</strong>
+          <div id="topList" style="margin-top:6px;">اضغط تحديث لعرض القائمة.</div>
+        </div>
+      </div>
+      <div style="margin-top:12px;border-top:1px solid var(--b);padding-top:10px;">
+        <div class="row">
+          <div>
+            <label>اسم الطالب</label>
+            <input id="letterStudent" placeholder="اسم الطالب">
+          </div>
+          <div>
+            <label>نوع الخطاب</label>
+            <select id="letterType">
+              <option value="weak_skills">خطاب لولي الأمر بالمهارات الضعيفة</option>
+              <option value="appreciation">خطاب شكر وتقدير للطالب المتميز وأسرته</option>
+            </select>
+          </div>
+        </div>
+        <label>نص الخطاب</label>
+        <textarea id="letterBody" rows="3" placeholder="المكرم ولي أمر الطالب..."></textarea>
+        <button class="btn btn-ok no-print" id="btnSaveLetter">حفظ وطباعة الخطاب</button>
+        <div class="msg" id="letterMsg"></div>
+      </div>
+    </div>
+
+    <!-- 9. النموذج التجريبي القابل للحذف -->
+    <div class="card full no-print">
+      <h2>9. النموذج التجريبي للتأكد من كفاءة المنصة</h2>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button class="btn btn-ok" id="btnDemoSeed">إنشاء نموذج تجريبي (اختبار + 3 طلاب)</button>
+        <button class="btn btn-err" id="btnDemoClear">حذف النموذج التجريبي بالكامل</button>
+      </div>
+      <div class="msg" id="demoMsg"></div>
+    </div>
   </div>
+
+  <footer>
+    جميع الحقوق محفوظة © {{ copyright_name | default('أحمد علي موسى مكتلي') }}
+  </footer>
 
   <script src="/static/omr_builder.js"></script>
 </body>
