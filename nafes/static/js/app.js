@@ -369,6 +369,40 @@ async function route() {
   }
 }
 
+// --- منع تكرار الضغط على جميع أزرار الإرسال والحفظ في المنصة ---
+document.addEventListener('submit', function (e) {
+  const form = e.target;
+  const btn = form.querySelector('button[type="submit"], button:not([type])');
+  if (!btn) return;
+  if (btn.dataset.busy === '1') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return;
+  }
+  btn.dataset.busy = '1';
+  btn.disabled = true;
+  setTimeout(() => {
+    btn.dataset.busy = '0';
+    btn.disabled = false;
+  }, 2500);
+}, true);
+
+document.addEventListener('click', function (e) {
+  const btn = e.target.closest('button.btn');
+  if (!btn || btn.type === 'submit' || btn.classList.contains('alt')) return;
+  if (btn.dataset.busy === '1') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return;
+  }
+  btn.dataset.busy = '1';
+  btn.disabled = true;
+  setTimeout(() => {
+    btn.dataset.busy = '0';
+    btn.disabled = false;
+  }, 1500);
+}, true);
+
 window.addEventListener('hashchange', route);
 window.addEventListener('nafes-unauth', () => { state.user = null; renderLogin('انتهت الجلسة، سجّل الدخول من جديد'); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
