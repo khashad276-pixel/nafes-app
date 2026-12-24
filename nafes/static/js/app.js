@@ -5,6 +5,13 @@ import * as edu from './pages_edu.js';
 import * as res from './pages_results.js';
 import * as ops from './pages_ops.js';
 
+window.addEventListener('error', e => {
+  document.body.innerHTML = '<pre style="color:#b91c1c;background:#fef2f2;padding:20px;margin:16px;border-radius:8px;direction:ltr;text-align:left;white-space:pre-wrap;">Error: ' + e.message + '\nFile: ' + e.filename + ':' + e.lineno + '</pre>';
+});
+window.addEventListener('unhandledrejection', e => {
+  document.body.innerHTML = '<pre style="color:#b91c1c;background:#fef2f2;padding:20px;margin:16px;border-radius:8px;direction:ltr;text-align:left;white-space:pre-wrap;">Promise Error: ' + (e.reason && e.reason.message ? e.reason.message : e.reason) + '</pre>';
+});
+
 const STAFF = ['naafes_admin', 'school_admin', 'coordinator', 'nafes_lead', 'admin', 'principal', 'teacher', 'counselor', 'student_counselor', 'counselor_primary', 'counselor_middle'];
 const PRODUCT_CREDIT = 'جميع الحقوق محفوظة © أحمد علي موسى مكتلي';
 
