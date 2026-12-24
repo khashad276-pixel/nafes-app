@@ -1113,4 +1113,43 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
             ).fetchone()
             sub = con.execute(
                 """
-                SELECT student_name, grade_name, class_name, score, total, percent, skill_results
+                SELECT student_name, grade_name, class_name, score, total, percent, skill_results_json
+                FROM omr_submissions
+                WHERE exam_id = ? AND school_id = ? AND student_id = ?
+                LIMIT 1
+                """,
+                (exam_id, school_id, student_id),
+            ).fetchone()
+            if not sub:
+                return jsonify({"error": "لا توجد نتيجة مسجلة لهذا الطالب في هذا الاختبار"}), 404
+
+            sr = json.loads(sub["skill_results_json"] or "{}")
+            skills = [
+                {
+                    "name": sname,
+                    "correct": int(st.get("correct", 0)),
+                    "total": int(st.get("total", 0)),
+                    "percent": round((int(st.get("correct", 0)) / int(st.get("total", 0))) * 100, 1) if int(st.get("total", 0)) > 0 else 0.0,
+                }
+                for sname, st in sr.items()
+            ]
+            return jsonify({
+                "title": exam["title"] if exam else "تقرير الطالب",
+                "subject": exam["subject"] if exam else "",
+                "grade_name": sub["grade_name"] or (exam["grade_name"] if exam else ""),
+                "class_name": sub["class_name"] or (exam["class_name"] if exam else ""),
+                "student_name": sub["student_name"],
+                "pin": pin_clean,
+                "score": sub["score"],
+                "total": sub["total"],
+                "percent": sub["percent"],
+                "skills": skills,
+                "copyright": COPYRIGHT_NAME,
+            })
+        finally:
+            con.close()
+
+    return app
+
+
+app = create_app()
