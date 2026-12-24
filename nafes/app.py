@@ -37,7 +37,7 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
     c = dbm.connect(app.config["DB_PATH"])
     dbm.init_db(c, seed_matrix=(node_role == "central"))
     omr_store.init_omr_tables(c)
-    _ensure_extended_tables(c)
+    
     c.close()
 
     if not testing and os.environ.get("NAFES_AUTO_BACKUP", "1") != "0":
