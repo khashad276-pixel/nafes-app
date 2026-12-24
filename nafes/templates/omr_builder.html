@@ -73,6 +73,57 @@
       <h2>3. مسودات الخطط العلاجية والإثرائية (اعتماد المعلم)</h2>
       <div id="plansList">جاري التحميل...</div>
     </div>
+
+    <!-- 4. توليد رموز الطلاب السرية (PIN) -->
+    <div class="card">
+      <h2>4. توليد رموز الطلاب السرية (PIN)</h2>
+      <div class="row">
+        <div>
+          <label>الصف</label>
+          <input id="pinGrade" placeholder="الصف السادس">
+        </div>
+        <div>
+          <label>الفصل</label>
+          <input id="pinClass" placeholder="6/أ">
+        </div>
+      </div>
+      <label>ألصق أسماء الطلاب (اسم في كل سطر)</label>
+      <textarea id="pinNames" rows="4" placeholder="أحمد علي&#10;خالد سعيد"></textarea>
+      <button class="btn" id="btnGenPins">توليد الرموز السرية</button>
+      <div class="msg" id="pinGenMsg"></div>
+      <div id="pinsList" style="margin-top:10px;max-height:220px;overflow:auto;"></div>
+    </div>
+
+    <!-- 5. التصحيح اليدوي السريع / تعديل الدرجة -->
+    <div class="card">
+      <h2>5. التصحيح اليدوي / تعديل درجة المعلم</h2>
+      <label>معرّف الاختبار (Exam ID)</label>
+      <input id="manualExamId" value="test1">
+      <label>الرمز السري للطالب (4 أرقام)</label>
+      <input id="manualPin" maxlength="4" inputmode="numeric" placeholder="4821">
+      <div class="row">
+        <div>
+          <label>الدرجة</label>
+          <input id="manualScore" type="number" min="0" value="0">
+        </div>
+        <div>
+          <label>من كم؟</label>
+          <input id="manualTotal" type="number" min="1" value="5">
+        </div>
+      </div>
+      <button class="btn btn-ok" id="btnManualScore">حفظ الدرجة وربطها بالتحليل</button>
+      <div class="msg" id="manualMsg"></div>
+    </div>
+
+    <!-- 6. التحليل الفردي للطالب -->
+    <div class="card">
+      <h2>6. التحليل الفردي للطالب</h2>
+      <label>معرّف الاختبار (Exam ID)</label>
+      <input id="reportExamId" value="test1">
+      <label>الرمز السري للطالب (4 أرقام)</label>
+      <input id="reportPin" maxlength="4" inputmode="numeric" placeholder="4821">
+      <button class="btn" id="btnOpenStudentReport">فتح التقرير الفردي للطالب</button>
+    </div>
   </div>
 
   <script src="/static/omr_builder.js"></script>
