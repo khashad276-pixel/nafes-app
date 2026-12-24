@@ -1,1 +1,68 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>التقرير الفردي للطالب - نافس</title>
+  <style>
+    :root { --p:#0b4f6c; --bg:#f1f5f9; --card:#fff; --b:#e2e8f0; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, Tahoma, sans-serif; background: var(--bg); margin: 0; padding: 14px; color: #0f172a; }
+    .wrap { max-width: 820px; margin: 0 auto; }
+    .top { background: var(--p); color: #fff; padding: 12px 16px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .top a, .top button { color: #fff; text-decoration: none; background: rgba(255,255,255,.18); border: none; padding: 6px 12px; border-radius: 8px; font-size: .88rem; cursor: pointer; }
+    .card { background: var(--card); border: 1px solid var(--b); border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+    .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center; margin-top: 10px; }
+    .kpi { background: #f8fafc; border: 1px solid var(--b); border-radius: 10px; padding: 10px; }
+    .kpi strong { display: block; font-size: 1.2rem; color: var(--p); }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: .9rem; }
+    th, td { border: 1px solid var(--b); padding: 8px; text-align: center; }
+    th { background: #f8fafc; color: var(--p); }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="reportRoot" data-exam-id="{{ exam_id }}" data-pin="{{ pin }}">
+    <div class="top">
+      <strong id="examTitle">التقرير الفردي للطالب</strong>
+      <div class="no-print">
+        <a href="/b">العودة للإدارة</a>
+        <button id="btnPrint" type="button">طباعة التقرير</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div><strong>اسم الطالب:</strong> <span id="stName">-</span></div>
+      <div><strong>الصف / الفصل:</strong> <span id="stClass">-</span></div>
+      <div><strong>المادة:</strong> <span id="stSubject">-</span> | <strong>الرمز السري:</strong> <span id="stPin">-</span></div>
+      <div class="kpis">
+        <div class="kpi"><small>الدرجة</small><strong id="kScore">-</strong></div>
+        <div class="kpi"><small>النسبة</small><strong id="kPercent">-</strong></div>
+        <div class="kpi"><small>المستوى</small><strong id="kLevel">-</strong></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>تحليل المهارات</strong>
+      <table>
+        <thead>
+          <tr><th>المهارة</th><th>الصحيح</th><th>الإجمالي</th><th>النسبة</th></tr>
+        </thead>
+        <tbody id="skillsBody">
+          <tr><td colspan="4">جاري التحميل...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <strong>الخطة العلاجية / الإثرائية</strong>
+      <p id="planBox" style="margin:8px 0 0;">لا توجد خطة مرتبطة بهذا الطالب بعد.</p>
+    </div>
+  </div>
+  <script src="/static/omr_student_report.js"></script>
+</body>
+</html>
 
