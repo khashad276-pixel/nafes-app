@@ -842,10 +842,16 @@ def create_app(data_dir=None, db_path=None, node_role="central", testing=False):
             con.execute(
                 """
                 INSERT OR REPLACE INTO omr_exams
-                (id, school_id, title, subject, grade_name, class_name, creator_id, status, answer_key_json, skills_map_json, approval_chain_json, current_step)
-                VALUES (?, ?, 'اختبار تجريبي (قابل للحذف)', 'الرياضيات', 'السادس', 'أ', ?, 'approved', ?, '{}', '[]', 0)
+                (id, school_id, title, subject, grade_name, class_name, creator_id, creator_role, status, answer_key_json, skills_map_json, approval_chain_json, current_step)
+                VALUES (?, ?, 'اختبار تجريبي (قابل للحذف)', 'الرياضيات', 'السادس', 'أ', ?, ?, 'approved', ?, '{}', '[]', 0)
                 """,
-                (demo_exam_id, school_id, str(g.user.get("id") or "admin"), json.dumps(DEMO_ANSWER_KEY, ensure_ascii=False)),
+                (
+                    demo_exam_id,
+                    school_id,
+                    str(g.user.get("id") or "admin"),
+                    str(g.user.get("role") or "naafes_admin"),
+                    json.dumps(DEMO_ANSWER_KEY, ensure_ascii=False),
+                ),
             )
             con.execute(
                 """
