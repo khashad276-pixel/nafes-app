@@ -3,115 +3,32 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>إدارة المدارس - منصة نافس</title>
+  <title>إدارة المدارس ومفتاح الخدمة - منصة نافس</title>
   <style>
-    body {
-      font-family: system-ui, -apple-system, sans-serif;
-      background: #f5f7fa;
-      color: #1f2937;
-      margin: 0;
-      padding: 20px;
-    }
-    .container {
-      max-width: 900px;
-      margin: 0 auto;
-      background: #ffffff;
-      border-radius: 12px;
-      padding: 20px;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
-    }
-    h1 {
-      font-size: 1.4rem;
-      margin: 0 0 8px;
-    }
-    .subtitle {
-      color: #6b7280;
-      font-size: 0.92rem;
-      margin: 0 0 20px;
-    }
-    .status-bar {
-      padding: 10px 14px;
-      border-radius: 8px;
-      margin-bottom: 16px;
-      font-size: 0.92rem;
-      display: none;
-    }
-    .status-bar.ok {
-      display: block;
-      background: #ecfdf5;
-      color: #065f46;
-      border: 1px solid #a7f3d0;
-    }
-    .status-bar.err {
-      display: block;
-      background: #fef2f2;
-      color: #991b1b;
-      border: 1px solid #fecaca;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-top: 8px;
-    }
-    th, td {
-      text-align: right;
-      padding: 12px 10px;
-      border-bottom: 1px solid #e5e7eb;
-      font-size: 0.95rem;
-    }
-    th {
-      background: #f9fafb;
-      color: #374151;
-      font-weight: 600;
-    }
-    .badge {
-      display: inline-block;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 0.82rem;
-      font-weight: 600;
-    }
-    .badge-active {
-      background: #dcfce7;
-      color: #166534;
-    }
-    .badge-disabled {
-      background: #fee2e2;
-      color: #991b1b;
-    }
-    .btn {
-      border: none;
-      border-radius: 8px;
-      padding: 8px 14px;
-      font-size: 0.88rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .btn-disable {
-      background: #dc2626;
-      color: #ffffff;
-    }
-    .btn-enable {
-      background: #16a34a;
-      color: #ffffff;
-    }
-    .btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-    .empty {
-      text-align: center;
-      padding: 30px;
-      color: #6b7280;
-    }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; margin: 0; padding: 16px; color: #0f172a; }
+    .card { max-width: 900px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
+    h1 { font-size: 22px; margin: 0 0 8px; }
+    p.sub { color: #64748b; margin: 0 0 20px; font-size: 14px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 12px 8px; border-bottom: 1px solid #e2e8f0; text-align: right; vertical-align: middle; font-size: 14px; }
+    th { background: #f1f5f9; color: #334155; font-weight: 700; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+    .badge.on { background: #dcfce7; color: #166534; }
+    .badge.off { background: #fee2e2; color: #991b1b; }
+    .actions { display: flex; flex-direction: column; gap: 6px; }
+    button { border: 0; border-radius: 8px; padding: 8px 12px; font-weight: 700; font-size: 13px; cursor: pointer; }
+    .btn-red { background: #dc2626; color: #fff; }
+    .btn-green { background: #16a34a; color: #fff; }
+    .btn-blue { background: #0284c7; color: #fff; }
+    .invite-box { margin-top: 16px; padding: 14px; background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 10px; display: none; }
+    .invite-box input { width: 100%; padding: 8px; margin: 8px 0; border: 1px solid #cbd5e1; border-radius: 6px; direction: ltr; text-align: left; }
+    .footer { text-align: center; margin-top: 20px; color: #64748b; font-size: 12px; }
   </style>
 </head>
 <body>
-  <div class="container">
+  <div class="card">
     <h1>إدارة المدارس ومفتاح الخدمة</h1>
-    <p class="subtitle">تفعيل أو إيقاف الخدمة لأي مدرسة بشكل فوري من هنا.</p>
-
-    <div id="statusBar" class="status-bar"></div>
+    <p class="sub">تفعيل أو إيقاف الخدمة لأي مدرسة بشكل فوري، أو توليد رابط دعوة لتنصيب مسؤول نافس الخاص بها.</p>
 
     <table>
       <thead>
@@ -123,13 +40,102 @@
         </tr>
       </thead>
       <tbody id="schoolsBody">
-        <tr>
-          <td colspan="4" class="empty">جاري تحميل المدارس...</td>
-        </tr>
+        <tr><td colspan="4" style="text-align:center;color:#64748b;">جاري التحميل...</td></tr>
       </tbody>
     </table>
+
+    <div id="inviteBox" class="invite-box">
+      <strong id="inviteTitle">رابط دعوة مسؤول نافس:</strong>
+      <input id="inviteUrl" type="text" readonly>
+      <button class="btn-blue" onclick="copyInvite()">نسخ الرابط</button>
+    </div>
+
+    <div class="footer">منصة نافس الذكية المدرسية</div>
   </div>
 
-  <script src="/static/admin_schools.js"></script>
+  <script>
+    async function loadSchools() {
+      const tbody = document.getElementById('schoolsBody');
+      try {
+        const res = await fetch('/api/admin/schools');
+        const data = await res.json();
+        if (!res.ok) {
+          tbody.innerHTML = `<tr><td colspan="4" style="color:#dc2626;">${data.error || 'تعذر تحميل المدارس'}</td></tr>`;
+          return;
+        }
+        const schools = data.schools || [];
+        if (!schools.length) {
+          tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;">لا توجد مدارس مسجلة.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = schools.map(s => {
+          const enabled = Number(s.service_enabled) !== 0 && s.service_enabled !== false;
+          const sid = s.id || s.school_id;
+          const name = s.name || s.school_name || sid;
+          const edu = s.edu_office || s.education_office || s.department || '—';
+          return `
+            <tr>
+              <td>${name}</td>
+              <td>${edu}</td>
+              <td><span class="badge ${enabled ? 'on' : 'off'}">${enabled ? 'مفعلة' : 'موقوفة'}</span></td>
+              <td>
+                <div class="actions">
+                  <button class="${enabled ? 'btn-red' : 'btn-green'}" onclick="toggleService('${sid}', ${!enabled})">
+                    ${enabled ? 'تعطيل الخدمة' : 'تفعيل الخدمة'}
+                  </button>
+                  <button class="btn-blue" onclick="createCoordinatorInvite('${sid}', '${name.replace(/'/g, "\\'")}')">
+                    رابط مسؤول نافس
+                  </button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (e) {
+        tbody.innerHTML = '<tr><td colspan="4" style="color:#dc2626;">حدث خطأ أثناء الاتصال بالخادم.</td></tr>';
+      }
+    }
+
+    async function toggleService(schoolId, enabled) {
+      const res = await fetch(`/api/admin/schools/${encodeURIComponent(schoolId)}/toggle-service`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled })
+      });
+      if (res.ok) loadSchools();
+      else alert('تعذر تحديث حالة الخدمة');
+    }
+
+    async function createCoordinatorInvite(schoolId, schoolName) {
+      try {
+        const res = await fetch('/api/invites/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ school_id: schoolId, role: 'coordinator' })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || 'تعذر إنشاء الرابط');
+          return;
+        }
+        const fullUrl = window.location.origin + data.invite_url;
+        document.getElementById('inviteTitle').textContent = `رابط تنصيب مسؤول نافس (${schoolName}):`;
+        document.getElementById('inviteUrl').value = fullUrl;
+        document.getElementById('inviteBox').style.display = 'block';
+        document.getElementById('inviteBox').scrollIntoView({ behavior: 'smooth' });
+      } catch (e) {
+        alert('حدث خطأ أثناء إنشاء رابط الدعوة');
+      }
+    }
+
+    function copyInvite() {
+      const inp = document.getElementById('inviteUrl');
+      inp.select();
+      inp.setSelectionRange(0, 99999);
+      navigator.clipboard.writeText(inp.value).then(() => alert('تم نسخ الرابط بنجاح!'));
+    }
+
+    loadSchools();
+  </script>
 </body>
 </html>
